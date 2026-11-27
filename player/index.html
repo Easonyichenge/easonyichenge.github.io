@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>Player</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="./player.css">
+    <script src="./player.js" defer></script>
+</head>
+<body>
+    <div class="player hide-controls" id="player">
+        <div id="mediaMount" class="media-mount"></div>
+        <div class="player-shadow"></div>
+        <button id="bigPlay" class="big-play-button" aria-label="播放" style="display:none;"><i class="fas fa-play" aria-hidden="true"></i></button>
+        <div class="overlay" id="overlay">
+            <div class="seek-indicator" id="rewindIndicator"><i class="fas fa-backward" aria-hidden="true"></i></div>
+            <div class="seek-indicator" id="forwardIndicator"><i class="fas fa-forward" aria-hidden="true"></i></div>
+        </div>
+        <div class="controls" style="display:none;">
+            <div class="row">
+                <div class="progress-container">
+                    <div class="time" id="current" style="display:none;">0:00</div>
+                    <div class="progress" id="progress" style="display:none;">
+                        <div class="progress__buffer" id="bufferBar"></div>
+                        <div class="progress__bar" id="progressBar"></div>
+                    </div>
+                    <div class="time" id="duration" style="display:none;">0:00</div>
+                </div>
+                <button id="rewindBtn" title="倒退 10 秒" aria-label="倒退 10 秒" style="display:none;"><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
+                <button id="play" title="播放/暫停" aria-label="播放/暫停" style="display:none;"><i class="fas fa-play" aria-hidden="true"></i></button>
+                <button id="forwardBtn" title="快轉 10 秒" aria-label="快轉 10 秒" style="display:none;"><i class="fas fa-rotate-right" aria-hidden="true"></i></button>
+                <div class="spacer"></div>
+                <button id="mute" title="靜音" aria-label="靜音" style="display:none;"><i class="fas fa-volume-up" aria-hidden="true"></i></button>
+                <div class="settings-container" id="settingsContainer" style="display:none;">
+                    <div class="settings-menu" id="settingsMenu" role="menu" aria-label="播放設定" aria-hidden="true">
+                        <div class="settings-menu-panel settings-main-panel active" data-panel-id="main">
+                            <ul class="settings-list" role="none">
+                                <li id="speedMenuEntry" role="none" style="display:none;">
+                                    <button type="button" class="menu-item" role="menuitem" data-action="panel" data-panel="speed">
+                                        <span class="menu-item-label"><i class="fas fa-gauge-high" aria-hidden="true"></i><span>播放速度</span></span>
+                                        <span class="menu-item-value"><span class="value">正常</span><i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+                                    </button>
+                                </li>
+                                <li id="qualityMenuEntry" role="none" style="display:none;">
+                                    <button type="button" class="menu-item" role="menuitem" data-action="panel" data-panel="quality">
+                                        <span class="menu-item-label"><i class="fas fa-sliders" aria-hidden="true"></i><span>畫質</span></span>
+                                        <span class="menu-item-value"><span class="value">自動</span><i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+                                    </button>
+                                </li>
+                                <li id="captionsMenuEntry" role="none" style="display:none;">
+                                    <button type="button" class="menu-item" role="menuitem" data-action="panel" data-panel="captions">
+                                        <span class="menu-item-label"><i class="fas fa-closed-captioning" aria-hidden="true"></i><span>字幕</span></span>
+                                        <span class="menu-item-value"><span class="value">關閉</span><i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+                                    </button>
+                                </li>
+                                <li id="pipMenuEntry" role="none" style="display:none;">
+                                    <button type="button" class="menu-item" role="menuitem" data-action="pip">
+                                        <span class="menu-item-label"><i class="fas fa-up-right-from-square" aria-hidden="true"></i><span>畫中畫</span></span>
+                                    </button>
+                                </li>
+                                <li id="airplayMenuEntry" class="airplay-option" role="none" style="display:none;">
+                                    <button type="button" class="menu-item" role="menuitem" data-action="airplay">
+                                        <span class="menu-item-label"><i class="fas fa-broadcast-tower" aria-hidden="true"></i><span>AirPlay</span></span>
+                                    </button>
+                                </li>
+                            </ul>
+                        </div>
+                        <div class="settings-menu-panel" data-panel-id="speed">
+                            <div class="panel-header">
+                                <button type="button" class="menu-back-btn" data-action="back"><i class="fas fa-chevron-left" aria-hidden="true"></i><span>播放速度</span></button>
+                            </div>
+                            <ul class="panel-options-list" id="speedOptionsList" role="none"></ul>
+                        </div>
+                        <div class="settings-menu-panel" data-panel-id="quality">
+                            <div class="panel-header">
+                                <button type="button" class="menu-back-btn" data-action="back"><i class="fas fa-chevron-left" aria-hidden="true"></i><span>畫質</span></button>
+                            </div>
+                            <ul class="panel-options-list" id="qualityOptionsList" role="none">
+                                <li role="none">
+                                    <button type="button" class="menu-option active" role="menuitemradio" aria-checked="true" data-level="-1">
+                                        <i class="fas fa-check menu-check" aria-hidden="true"></i><span class="menu-option-label">自動</span>
+                                    </button>
+                                </li>
+                            </ul>
+                        </div>
+                        <div class="settings-menu-panel" data-panel-id="captions">
+                            <div class="panel-header">
+                                <button type="button" class="menu-back-btn" data-action="back"><i class="fas fa-chevron-left" aria-hidden="true"></i><span>字幕</span></button>
+                            </div>
+                            <ul class="panel-options-list" id="captionOptionsList" role="none">
+                                <li role="none">
+                                    <button type="button" class="menu-option active" role="menuitemradio" aria-checked="true" data-lang="off">
+                                        <i class="fas fa-check menu-check" aria-hidden="true"></i><span class="menu-option-label">關閉</span>
+                                    </button>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                    <button type="button" id="settingsBtn" title="設定" aria-label="設定" aria-haspopup="menu" aria-expanded="false" aria-controls="settingsMenu"><i class="fas fa-cog" aria-hidden="true"></i></button>
+                </div>
+                <button id="fullscreen" title="全螢幕" aria-label="全螢幕" style="display:none;"><i class="fas fa-expand" aria-hidden="true"></i></button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

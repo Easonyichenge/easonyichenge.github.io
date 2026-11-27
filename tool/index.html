@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智慧多功能處理工具</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="./style.css">
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+    <script src="./app.js" defer></script>
+</head>
+<body>
+    <div id="notification" role="status" aria-live="polite"></div>
+
+    <main class="main-container is-home" id="mainContainer">
+        <div id="toolNavRow" class="tool-nav-row hidden">
+            <button type="button" id="toolHomeBtn" class="tool-home-btn" aria-label="返回工具總覽" title="返回首頁">
+                <i class="fas fa-border-all" aria-hidden="true"></i>
+            </button>
+            <nav class="tool-switcher" role="tablist" aria-label="工具切換">
+                <button class="tool-tab" role="tab" aria-selected="false" aria-controls="textTool" data-tool="textTool"><i class="fas fa-align-left" aria-hidden="true"></i><span>文字排列</span></button>
+                <button class="tool-tab" role="tab" aria-selected="false" aria-controls="imageTool" data-tool="imageTool"><i class="fas fa-crop-simple" aria-hidden="true"></i><span>圖片圓角</span></button>
+                <button class="tool-tab" role="tab" aria-selected="false" aria-controls="videoTool" data-tool="videoTool"><i class="fas fa-play-circle" aria-hidden="true"></i><span>影片內嵌</span></button>
+                <button class="tool-tab" role="tab" aria-selected="false" aria-controls="qrTool" data-tool="qrTool"><i class="fas fa-qrcode" aria-hidden="true"></i><span>QR Code</span></button>
+            </nav>
+        </div>
+
+        <section id="toolHome" class="tool-home active" aria-label="工具總覽">
+            <div class="tool-home-grid">
+                <button type="button" class="tool-home-card card" data-tool="textTool">
+                    <span class="tool-home-icon" aria-hidden="true"><i class="fas fa-align-left"></i></span>
+                    <span class="tool-home-title">文字排列</span>
+                    <span class="tool-home-desc">智慧斷行、段落重排與註腳數字清理</span>
+                </button>
+                <button type="button" class="tool-home-card card" data-tool="imageTool">
+                    <span class="tool-home-icon" aria-hidden="true"><i class="fas fa-crop-simple"></i></span>
+                    <span class="tool-home-title">圖片圓角</span>
+                    <span class="tool-home-desc">即時平滑圓角裁切，支援貼上與匯出 PNG</span>
+                </button>
+                <button type="button" class="tool-home-card card" data-tool="videoTool">
+                    <span class="tool-home-icon" aria-hidden="true"><i class="fas fa-play-circle"></i></span>
+                    <span class="tool-home-title">影片內嵌</span>
+                    <span class="tool-home-desc">產生客製化播放器，支援直連與 YouTube</span>
+                </button>
+                <button type="button" class="tool-home-card card" data-tool="qrTool">
+                    <span class="tool-home-icon" aria-hidden="true"><i class="fas fa-qrcode"></i></span>
+                    <span class="tool-home-title">QR Code</span>
+                    <span class="tool-home-desc">圓弧與底圖 QR 碼，支援漸層、Wi-Fi 與 SVG</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- 文字排列工具 -->
+        <div id="textTool" class="tool-panel" role="tabpanel">
+            <fieldset class="options-panel card">
+                <div id="optionsContainer">
+                    <div class="options-grid">
+                        <span class="option-key">換行模式</span>
+                        <div class="radio-group">
+                            <input type="radio" id="wrap-sentence" name="wrapMode" value="sentence" checked><label for="wrap-sentence" class="radio-label">智慧分段</label>
+                            <input type="radio" id="wrap-reflow" name="wrapMode" value="reflow"><label for="wrap-reflow" class="radio-label">段落重排</label>
+                            <input type="radio" id="wrap-fixed" name="wrapMode" value="fixed"><label for="wrap-fixed" class="radio-label">固定字數</label>
+                        </div>
+                        <span class="option-key">註腳清理</span>
+                        <div class="toggle-row">
+                            <label class="switch"><input type="checkbox" id="stripTrailingDigits"><span class="slider"></span></label>
+                            <label for="stripTrailingDigits" class="toggle-caption">一併移除緊接文字後的數字</label>
+                        </div>
+                    </div>
+                    <div class="char-count-container" id="charCountContainer"><label for="wrapChars">每行字數</label><input type="number" id="wrapChars" class="input-like" value="50" min="10" max="200"></div>
+                </div>
+            </fieldset>
+            <div class="tool-grid">
+                <section class="editor-section"><h2>原始文字</h2><textarea id="inputText" placeholder="在此貼上文字..."></textarea></section>
+                <section class="editor-section"><h2>清理結果</h2><textarea id="outputText" readonly placeholder="處理後的文字將顯示在這裡..."></textarea></section>
+            </div>
+            <footer class="text-tool-footer">
+                <button id="copyButton" class="button">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <span>複製文字結果</span>
+                </button>
+            </footer>
+        </div>
+
+        <!-- 圖片圓角工具 -->
+        <div id="imageTool" class="tool-panel" role="tabpanel">
+            <div id="image-tool-grid" class="tool-grid">
+                <section id="image-input-section" class="editor-section image-tool-card">
+                    <h2>原始圖片</h2>
+                    <label for="image-upload" id="image-upload-label" tabindex="0" role="button" aria-label="上傳或拖曳圖片">
+                        <div id="image-preview-box">
+                            <div class="placeholder">
+                                <div class="placeholder-badge" aria-hidden="true">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                                </div>
+                                <span>貼上、點擊或拖曳檔案至此</span>
+                            </div>
+                            <img id="original-image-preview" src="" alt="Original image preview">
+                        </div>
+                    </label>
+                    <footer class="image-tool-footer"><button id="reset-image-button" class="button secondary" style="display: none;">清除圖片</button></footer>
+                </section>
+                <section id="image-output-section" class="editor-section image-tool-card">
+                    <h2>圓角結果</h2>
+                    <div id="image-output-container">
+                        <div class="placeholder result-placeholder">
+                           <div class="placeholder-badge" aria-hidden="true">
+                               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l.34 9.35 9.35.34L12 21.31l-9.69-8.93 9.35-.34z"></path></svg>
+                           </div>
+                            <span>處理結果將顯示於此</span>
+                        </div>
+                        <canvas id="canvas"></canvas>
+                    </div>
+                    <footer class="image-tool-footer">
+                        <button type="button" id="copy-image-button" class="button"><i class="fas fa-copy" aria-hidden="true"></i><span>複製</span></button>
+                        <a href="#" id="download-button" class="button" download="rounded-image.png"><i class="fas fa-arrow-down" aria-hidden="true"></i><span>下載</span></a>
+                    </footer>
+                </section>
+            </div>
+        </div>
+        <input type="file" id="image-upload" accept="image/*">
+
+        <!-- 影片內嵌工具 -->
+        <div id="videoTool" class="tool-panel" role="tabpanel">
+            <div class="card">
+                <h3><span class="icon-squircle blue" aria-hidden="true"><i class="fas fa-link"></i></span> 影片來源</h3>
+                <input type="url" id="videoUrlInput" class="input-like" placeholder="貼上 YouTube / .mp4 / .m3u8 網址...">
+            </div>
+
+            <div class="card">
+                <h3><span class="icon-squircle slate" aria-hidden="true"><i class="fas fa-cogs"></i></span> 通用設定</h3>
+                <div class="option-item">
+                    <div><label for="autoplayCheckbox">自動播放</label><div class="note">影片將會靜音自動播放</div></div>
+                    <label class="switch"><input type="checkbox" id="autoplayCheckbox"><span class="slider"></span></label>
+                </div>
+                <div class="option-item">
+                    <div><label for="loopCheckbox">重複播放</label><div class="note">影片結束後自動重新開始</div></div>
+                    <label class="switch"><input type="checkbox" id="loopCheckbox"><span class="slider"></span></label>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3><span class="icon-squircle indigo" aria-hidden="true"><i class="fas fa-sliders-h"></i></span> 播放工具</h3>
+                <div class="control-grid">
+                    <div class="option-item"><label for="showPlayPauseCheckbox">播放/暫停</label><label class="switch"><input type="checkbox" id="showPlayPauseCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item"><label for="showBigPlayButtonCheckbox">中心播放按鈕</label><label class="switch"><input type="checkbox" id="showBigPlayButtonCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item"><label for="showRewindCheckbox">倒退 10 秒</label><label class="switch"><input type="checkbox" id="showRewindCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item"><label for="showForwardCheckbox">快轉 10 秒</label><label class="switch"><input type="checkbox" id="showForwardCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item"><label for="showProgressBarCheckbox">進度列</label><label class="switch"><input type="checkbox" id="showProgressBarCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item"><label for="showVolumeCheckbox">音量</label><label class="switch"><input type="checkbox" id="showVolumeCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item"><label for="showFullscreenCheckbox">全螢幕</label><label class="switch"><input type="checkbox" id="showFullscreenCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item" id="speedOptionItem"><label for="showSpeedControlCheckbox">播放速度</label><label class="switch"><input type="checkbox" id="showSpeedControlCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item" id="qualityOptionItem"><label for="showQualityControlCheckbox">畫質選擇</label><label class="switch"><input type="checkbox" id="showQualityControlCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item" id="pipOptionItem"><label for="showPipCheckbox">畫中畫</label><label class="switch"><input type="checkbox" id="showPipCheckbox"><span class="slider"></span></label></div>
+                    <div class="option-item" id="airplayOptionItem"><label for="showAirplayCheckbox">AirPlay</label><label class="switch"><input type="checkbox" id="showAirplayCheckbox"><span class="slider"></span></label></div>
+                </div>
+
+                <div id="subtitlesSection">
+                    <h4>字幕設定 (VTT 格式)</h4>
+                    <div id="subtitleEntriesContainer">
+                    </div>
+                    <button id="addSubtitleBtn" class="button secondary">
+                        <i class="fas fa-plus" aria-hidden="true"></i><span>新增字幕</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3><span class="icon-squircle purple" aria-hidden="true"><i class="fas fa-share-from-square"></i></span> 輸出格式</h3>
+                <div class="option-item output-mode-item">
+                    <div><label>嵌入方式</label><div class="note">精簡嵌入碼僅一行 iframe；完整網頁可離線獨立執行</div></div>
+                    <div class="radio-group">
+                        <input type="radio" id="output-iframe" name="videoOutputMode" value="iframe" checked><label for="output-iframe" class="radio-label">精簡嵌入 (iframe)</label>
+                        <input type="radio" id="output-html" name="videoOutputMode" value="html"><label for="output-html" class="radio-label">完整網頁 (HTML)</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <button id="generateBtn" class="button"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>產生並複製程式碼</span></button>
+            </div>
+
+            <div id="resultContainer" class="result-stack hidden">
+                <div class="card">
+                    <h3><span class="icon-squircle green" aria-hidden="true"><i class="fas fa-play"></i></span> 嵌入效果預覽</h3>
+                    <div class="preview-stage">
+                        <iframe id="previewFrame" title="播放器嵌入效果預覽" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3><span class="icon-squircle purple" aria-hidden="true"><i class="fas fa-code"></i></span> 內嵌程式碼</h3>
+                    <textarea id="codeOutput" class="input-like" readonly></textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- QR Code 生成工具 -->
+        <div id="qrTool" class="tool-panel" role="tabpanel">
+            <div class="tool-grid">
+                <section class="editor-section qr-controls-section">
+                    <div class="qr-header-row">
+                        <h2>QR Code 內容與樣式</h2>
+                        <div class="radio-group" aria-label="生成模式">
+                            <input type="radio" id="qrMode-standard" name="qrMode" value="standard" checked><label for="qrMode-standard" class="radio-label">一般</label>
+                            <input type="radio" id="qrMode-visual" name="qrMode" value="visual"><label for="qrMode-visual" class="radio-label">底圖</label>
+                        </div>
+                    </div>
+
+                    <div class="radio-group qr-type-group" aria-label="內容類型">
+                        <input type="radio" id="qrType-text" name="qrContentType" value="text" checked><label for="qrType-text" class="radio-label">網址 / 文字</label>
+                        <input type="radio" id="qrType-wifi" name="qrContentType" value="wifi"><label for="qrType-wifi" class="radio-label">Wi-Fi</label>
+                        <input type="radio" id="qrType-tel" name="qrContentType" value="tel"><label for="qrType-tel" class="radio-label">電話</label>
+                        <input type="radio" id="qrType-email" name="qrContentType" value="email"><label for="qrType-email" class="radio-label">Email</label>
+                        <input type="radio" id="qrType-sms" name="qrContentType" value="sms"><label for="qrType-sms" class="radio-label">簡訊</label>
+                    </div>
+
+                    <div id="qrTypeTextSection" class="qr-type-panel">
+                        <textarea id="qrInput" class="qr-textarea" placeholder="輸入網址、文字或任意內容..."></textarea>
+                    </div>
+
+                    <div id="qrTypeWifiSection" class="qr-type-panel hidden">
+                        <div class="qr-form-grid">
+                            <div class="qr-setting-row">
+                                <label class="option-key" for="qrWifiSsid">網路名稱</label>
+                                <input type="text" id="qrWifiSsid" class="input-like qr-text-input" placeholder="輸入 Wi-Fi 名稱 (SSID)">
+                            </div>
+                            <div class="qr-setting-row">
+                                <span class="option-key">加密方式</span>
+                                <div class="radio-group">
+                                    <input type="radio" id="qrWifiType-WPA" name="qrWifiType" value="WPA" checked><label for="qrWifiType-WPA" class="radio-label">WPA/WPA2</label>
+                                    <input type="radio" id="qrWifiType-WEP" name="qrWifiType" value="WEP"><label for="qrWifiType-WEP" class="radio-label">WEP</label>
+                                    <input type="radio" id="qrWifiType-nopass" name="qrWifiType" value="nopass"><label for="qrWifiType-nopass" class="radio-label">無密碼</label>
+                                </div>
+                            </div>
+                            <div class="qr-setting-row">
+                                <label class="option-key" for="qrWifiPass">密碼</label>
+                                <input type="text" id="qrWifiPass" class="input-like qr-text-input" placeholder="輸入 Wi-Fi 密碼">
+                            </div>
+                            <div class="qr-setting-row">
+                                <span class="option-key">隱藏網路</span>
+                                <div class="toggle-row">
+                                    <label class="switch"><input type="checkbox" id="qrWifiHidden"><span class="slider"></span></label>
+                                    <label for="qrWifiHidden" class="toggle-caption">僅連接未廣播的隱藏 SSID</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="qrTypeTelSection" class="qr-type-panel hidden">
+                        <div class="qr-form-grid">
+                            <div class="qr-setting-row">
+                                <label class="option-key" for="qrTelNumber">電話號碼</label>
+                                <input type="tel" id="qrTelNumber" class="input-like qr-text-input" placeholder="例如：0912345678 或 +886912345678">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="qrTypeEmailSection" class="qr-type-panel hidden">
+                        <div class="qr-form-grid">
+                            <div class="qr-setting-row">
+                                <label class="option-key" for="qrEmailTo">收件者</label>
+                                <input type="email" id="qrEmailTo" class="input-like qr-text-input" placeholder="name@example.com">
+                            </div>
+                            <div class="qr-setting-row">
+                                <label class="option-key" for="qrEmailSubject">主旨</label>
+                                <input type="text" id="qrEmailSubject" class="input-like qr-text-input" placeholder="選填：信件主旨">
+                            </div>
+                            <div class="qr-setting-row qr-setting-row-top">
+                                <label class="option-key" for="qrEmailBody">內容</label>
+                                <textarea id="qrEmailBody" class="qr-textarea-sm" placeholder="選填：預設信件內文..."></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="qrTypeSmsSection" class="qr-type-panel hidden">
+                        <div class="qr-form-grid">
+                            <div class="qr-setting-row">
+                                <label class="option-key" for="qrSmsNumber">收件電話</label>
+                                <input type="tel" id="qrSmsNumber" class="input-like qr-text-input" placeholder="例如：0912345678 或 +886912345678">
+                            </div>
+                            <div class="qr-setting-row qr-setting-row-top">
+                                <label class="option-key" for="qrSmsBody">簡訊內容</label>
+                                <textarea id="qrSmsBody" class="qr-textarea-sm" placeholder="選填：預設簡訊文字..."></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="qr-options-box">
+                        <div class="qr-setting-row">
+                            <span class="option-key">尺寸</span>
+                            <div class="radio-group">
+                                <input type="radio" id="qrSize-256" name="qrSize" value="256"><label for="qrSize-256" class="radio-label">256px</label>
+                                <input type="radio" id="qrSize-512" name="qrSize" value="512"><label for="qrSize-512" class="radio-label">512px</label>
+                                <input type="radio" id="qrSize-1024" name="qrSize" value="1024" checked><label for="qrSize-1024" class="radio-label">1024px</label>
+                            </div>
+                        </div>
+
+                        <div class="qr-setting-row">
+                            <span class="option-key">容錯率</span>
+                            <div class="radio-group">
+                                <input type="radio" id="qrEcc-L" name="qrEcc" value="L"><label for="qrEcc-L" class="radio-label">L (7%)</label>
+                                <input type="radio" id="qrEcc-M" name="qrEcc" value="M"><label for="qrEcc-M" class="radio-label">M (15%)</label>
+                                <input type="radio" id="qrEcc-Q" name="qrEcc" value="Q"><label for="qrEcc-Q" class="radio-label">Q (25%)</label>
+                                <input type="radio" id="qrEcc-H" name="qrEcc" value="H" checked><label for="qrEcc-H" class="radio-label">H (30%)</label>
+                            </div>
+                        </div>
+
+                        <div class="qr-setting-row">
+                            <span class="option-key">配色</span>
+                            <div class="qr-color-row">
+                                <label class="color-field" for="qrFgColor">
+                                    <input type="color" id="qrFgColor" value="#000000">
+                                    <span>前景</span>
+                                </label>
+                                <label class="color-field" for="qrBgColor">
+                                    <input type="color" id="qrBgColor" value="#ffffff">
+                                    <span>背景</span>
+                                </label>
+                                <button type="button" id="qrResetColorsBtn" class="button secondary qr-mini-btn">重設黑白</button>
+                            </div>
+                        </div>
+
+                        <div class="qr-setting-row">
+                            <span class="option-key">漸層</span>
+                            <div class="qr-color-row">
+                                <label class="color-check-pill" for="qrUseGradient">
+                                    <input type="checkbox" id="qrUseGradient">
+                                    <span>漸層前景</span>
+                                </label>
+                                <div id="qrGradientControls" class="qr-sub-controls hidden">
+                                    <label class="color-field" for="qrFgColor2">
+                                        <input type="color" id="qrFgColor2" value="#0071e3">
+                                        <span>終點色</span>
+                                    </label>
+                                    <div class="radio-group" aria-label="漸層方向">
+                                        <input type="radio" id="qrGrad-ul" name="qrGradientDir" value="ul"><label for="qrGrad-ul" class="radio-label qr-arrow-label" title="向左上" aria-label="向左上"><i class="fas fa-arrow-up qr-arrow-ul" aria-hidden="true"></i></label>
+                                        <input type="radio" id="qrGrad-dl" name="qrGradientDir" value="dl"><label for="qrGrad-dl" class="radio-label qr-arrow-label" title="向左下" aria-label="向左下"><i class="fas fa-arrow-up qr-arrow-dl" aria-hidden="true"></i></label>
+                                        <input type="radio" id="qrGrad-ur" name="qrGradientDir" value="ur"><label for="qrGrad-ur" class="radio-label qr-arrow-label" title="向右上" aria-label="向右上"><i class="fas fa-arrow-up qr-arrow-ur" aria-hidden="true"></i></label>
+                                        <input type="radio" id="qrGrad-dr" name="qrGradientDir" value="dr" checked><label for="qrGrad-dr" class="radio-label qr-arrow-label" title="向右下" aria-label="向右下"><i class="fas fa-arrow-up qr-arrow-dr" aria-hidden="true"></i></label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="qr-setting-row">
+                            <span class="option-key">定位眼</span>
+                            <div class="qr-color-row">
+                                <label class="color-check-pill" for="qrUseEyeColor">
+                                    <input type="checkbox" id="qrUseEyeColor">
+                                    <span>自訂眼心</span>
+                                </label>
+                                <div id="qrEyeControls" class="qr-sub-controls hidden">
+                                    <label class="color-field" for="qrEyeColor">
+                                        <input type="color" id="qrEyeColor" value="#0071e3">
+                                        <span>眼心色</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="qrStandardSection" class="qr-mode-section">
+                            <div class="qr-setting-row">
+                                <span class="option-key">中心 Logo</span>
+                                <div class="qr-file-row">
+                                    <label for="qrLogoInput" class="button secondary qr-mini-btn"><i class="fas fa-image" aria-hidden="true"></i><span>選擇圖片</span></label>
+                                    <input type="file" id="qrLogoInput" accept="image/*">
+                                    <span id="qrLogoName" class="qr-file-name">未選擇圖片</span>
+                                    <button type="button" id="qrLogoResetBtn" class="button secondary qr-mini-btn" style="display:none;">清除</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="qrVisualSection" class="qr-mode-section hidden">
+                            <div class="qr-setting-row">
+                                <span class="option-key">背景圖片</span>
+                                <div class="qr-file-row">
+                                    <label for="qrBgImageInput" class="button secondary qr-mini-btn"><i class="fas fa-photo-film" aria-hidden="true"></i><span>上傳底圖</span></label>
+                                    <input type="file" id="qrBgImageInput" accept="image/*">
+                                    <span id="qrBgImageName" class="qr-file-name">未選擇底圖</span>
+                                    <button type="button" id="qrBgImageResetBtn" class="button secondary qr-mini-btn" style="display:none;">清除</button>
+                                </div>
+                            </div>
+
+                            <div class="qr-sliders">
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrDotScale">碼點比例</label><span id="qrDotScaleVal">36%</span></div>
+                                    <input type="range" id="qrDotScale" min="25" max="100" value="36">
+                                </div>
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrDotOpacity">點陣不透明度</label><span id="qrDotOpacityVal">100%</span></div>
+                                    <input type="range" id="qrDotOpacity" min="50" max="100" value="100">
+                                </div>
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrBgZoom">底圖縮放</label><span id="qrBgZoomVal">100%</span></div>
+                                    <input type="range" id="qrBgZoom" min="50" max="250" value="100">
+                                </div>
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrBgOffsetX">水平位置</label><span id="qrBgOffsetXVal">0%</span></div>
+                                    <input type="range" id="qrBgOffsetX" min="-50" max="50" value="0">
+                                </div>
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrBgOffsetY">垂直位置</label><span id="qrBgOffsetYVal">0%</span></div>
+                                    <input type="range" id="qrBgOffsetY" min="-50" max="50" value="0">
+                                </div>
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrBgBrightness">底圖亮度</label><span id="qrBgBrightnessVal">100%</span></div>
+                                    <input type="range" id="qrBgBrightness" min="50" max="150" value="100">
+                                </div>
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrBgContrast">底圖對比</label><span id="qrBgContrastVal">100%</span></div>
+                                    <input type="range" id="qrBgContrast" min="50" max="150" value="100">
+                                </div>
+                                <div class="qr-slider-item">
+                                    <div class="qr-slider-head"><label for="qrBgSaturate">底圖飽和度</label><span id="qrBgSaturateVal">100%</span></div>
+                                    <input type="range" id="qrBgSaturate" min="0" max="180" value="100">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="qr-output-section" class="editor-section image-tool-card">
+                    <h2>預覽結果</h2>
+                    <div id="qr-output-container">
+                        <div class="placeholder qr-placeholder">
+                            <div class="placeholder-badge" aria-hidden="true">
+                                <i class="fas fa-qrcode"></i>
+                            </div>
+                            <span>填入內容後將即時生成 QR Code</span>
+                        </div>
+                        <canvas id="qrCanvas"></canvas>
+                    </div>
+                    <footer class="qr-actions">
+                        <button type="button" id="qrCopyButton" class="button"><i class="fas fa-copy" aria-hidden="true"></i><span>複製</span></button>
+                        <a href="#" id="qrDownloadPng" class="button secondary" download="qrcode.png"><i class="fas fa-arrow-down" aria-hidden="true"></i><span>PNG</span></a>
+                        <a href="#" id="qrDownloadSvg" class="button secondary" download="qrcode.svg"><i class="fas fa-arrow-down" aria-hidden="true"></i><span>SVG</span></a>
+                    </footer>
+                </section>
+            </div>
+        </div>
+    </main>
+</body>
+</html>
