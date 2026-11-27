@@ -350,6 +350,7 @@
         const bigPlayBtn = document.getElementById('bigPlay');
         const rewindBtn = document.getElementById('rewindBtn');
         const forwardBtn = document.getElementById('forwardBtn');
+        const liveBadge = document.getElementById('liveBadge');
         const muteBtn = document.getElementById('mute');
         const fsBtn = document.getElementById('fullscreen');
         const progress = document.getElementById('progress');
@@ -364,6 +365,7 @@
         const fsIcon = fsBtn?.querySelector('i');
 
         let hls = null;
+        let isHlsLive = false;
         let isScrubbing = false;
         let lastTap = 0;
         let singleTapTimer;
@@ -371,6 +373,87 @@
         let seekIndicatorTimer;
         let isAutoplayInitial = video.autoplay;
         let menuController;
+
+        const isLiveStream = () => isHlsLive || video.duration === Infinity;
+        const getSeekableRange = () => {
+            if (!video.seekable || video.seekable.length === 0) return null;
+            const start = video.seekable.start(0);
+            const end = video.seekable.end(video.seekable.length - 1);
+            return (isFinite(start) && isFinite(end) && end - start > 1) ? { start, end } : null;
+        };
+        const getLiveEdge = () => {
+            const range = getSeekableRange();
+            if (hls && Number.isFinite(hls.liveSyncPosition)) {
+                return range ? Math.min(hls.liveSyncPosition, range.end) : hls.liveSyncPosition;
+            }
+            return range ? range.end : null;
+        };
+        const jumpToLive = () => {
+            const liveEdge = getLiveEdge();
+            if (liveEdge !== null) {
+                video.currentTime = liveEdge;
+            }
+            if (video.paused) video.play().catch(() => {});
+        };
+        const updateTimeAndProgressUI = () => {
+            const live = isLiveStream();
+            player.classList.toggle('is-live', live);
+            if (liveBadge) liveBadge.style.display = live ? 'inline-flex' : 'none';
+
+            if (live) {
+                const range = getSeekableRange();
+                const liveEdge = getLiveEdge();
+                const behind = (liveEdge !== null) ? Math.max(0, liveEdge - video.currentTime) : 0;
+                const isBehindLive = liveEdge !== null && behind > 15;
+
+                liveBadge?.classList.toggle('is-behind-live', isBehindLive);
+                progress?.classList.toggle('is-unseekable', !range);
+
+                if (config.showProgressBar) {
+                    if (durEl) durEl.style.display = 'none';
+                    if (curEl) {
+                        curEl.style.display = isBehindLive ? '' : 'none';
+                        if (isBehindLive) curEl.textContent = `-${formatTime(behind)}`;
+                    }
+                    if (!isScrubbing && progressBar?.style) {
+                        if (range) {
+                            const pct = Math.min(Math.max((video.currentTime - range.start) / (range.end - range.start), 0), 1) * 100;
+                            progressBar.style.width = `${pct}%`;
+                        } else {
+                            progressBar.style.width = '100%';
+                        }
+                    }
+                    if (bufferBar?.style) {
+                        if (range && video.buffered.length > 0) {
+                            const bufEnd = video.buffered.end(video.buffered.length - 1);
+                            const bufPct = Math.min(Math.max((bufEnd - range.start) / (range.end - range.start), 0), 1) * 100;
+                            bufferBar.style.width = `${bufPct}%`;
+                        } else if (!range) {
+                            bufferBar.style.width = '100%';
+                        }
+                    }
+                }
+                return;
+            }
+
+            progress?.classList.remove('is-unseekable');
+            if (config.showProgressBar) {
+                if (curEl) {
+                    curEl.style.display = '';
+                    curEl.textContent = formatTime(video.currentTime);
+                }
+                if (durEl) {
+                    durEl.style.display = '';
+                    durEl.textContent = formatTime(video.duration);
+                }
+                if (!isScrubbing && progressBar?.style && video.duration) {
+                    progressBar.style.width = `${video.currentTime / video.duration * 100}%`;
+                }
+                if (video.buffered.length > 0 && bufferBar?.style && video.duration) {
+                    bufferBar.style.width = `${video.buffered.end(video.buffered.length - 1) / video.duration * 100}%`;
+                }
+            }
+        };
 
         const hidePlayerControls = () => {
             if (!video.paused && !menuController?.isOpen()) player.classList.add('hide-controls');
@@ -384,6 +467,11 @@
         const seek = seconds => {
             if (isFinite(video.duration)) {
                 video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
+                return;
+            }
+            const range = getSeekableRange();
+            if (range) {
+                video.currentTime = Math.max(range.start, Math.min(range.end, video.currentTime + seconds));
             }
         };
         const toggleMute = () => { video.muted = !video.muted; };
@@ -425,6 +513,10 @@
                     else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
                     else hls.destroy();
                 });
+                hls.on(window.Hls.Events.LEVEL_LOADED, (event, data) => {
+                    isHlsLive = Boolean(data?.details?.live);
+                    updateTimeAndProgressUI();
+                });
                 if (config.showQualityControl) {
                     hls.on(window.Hls.Events.MANIFEST_PARSED, (event, data) => {
                         menuController.setQualityLevels(data.levels);
@@ -458,17 +550,11 @@
             if (!player.classList.contains('is-embedded') && video.videoWidth && video.videoHeight) {
                 player.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
             }
-            if (durEl) durEl.textContent = formatTime(video.duration);
+            updateTimeAndProgressUI();
         });
-        video.addEventListener('timeupdate', () => {
-            if (curEl) curEl.textContent = formatTime(video.currentTime);
-            if (!isScrubbing && progressBar?.style && video.duration) progressBar.style.width = `${video.currentTime / video.duration * 100}%`;
-        });
-        video.addEventListener('progress', () => {
-            if (video.buffered.length > 0 && bufferBar?.style && video.duration) {
-                bufferBar.style.width = `${video.buffered.end(video.buffered.length - 1) / video.duration * 100}%`;
-            }
-        });
+        video.addEventListener('durationchange', updateTimeAndProgressUI);
+        video.addEventListener('timeupdate', updateTimeAndProgressUI);
+        video.addEventListener('progress', updateTimeAndProgressUI);
         video.addEventListener('volumechange', () => {
             if (muteIcon) muteIcon.className = video.muted ? 'fas fa-volume-mute' : 'fas fa-volume-up';
         });
@@ -488,6 +574,7 @@
         bigPlayBtn?.addEventListener('click', togglePlay);
         rewindBtn?.addEventListener('click', () => seek(-10));
         forwardBtn?.addEventListener('click', () => seek(10));
+        liveBadge?.addEventListener('click', jumpToLive);
         muteBtn?.addEventListener('click', toggleMute);
         fsBtn?.addEventListener('click', toggleFullscreen);
         player.addEventListener('mousemove', showPlayerControls);
@@ -510,9 +597,16 @@
 
         const scrub = e => {
             const rect = progress.getBoundingClientRect();
-            if (!isFinite(video.duration) || rect.width <= 0) return;
-            const percent = (e.clientX - rect.left) / rect.width;
-            video.currentTime = Math.min(Math.max(percent, 0), 1) * video.duration;
+            if (rect.width <= 0) return;
+            const percent = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
+            if (isFinite(video.duration)) {
+                video.currentTime = percent * video.duration;
+                return;
+            }
+            const range = getSeekableRange();
+            if (range) {
+                video.currentTime = range.start + percent * (range.end - range.start);
+            }
         };
         progress?.addEventListener('pointerdown', e => {
             if (e.button !== 0) return;
@@ -562,6 +656,7 @@
         const bigPlayBtn = document.getElementById('bigPlay');
         const rewindBtn = document.getElementById('rewindBtn');
         const forwardBtn = document.getElementById('forwardBtn');
+        const liveBadge = document.getElementById('liveBadge');
         const muteBtn = document.getElementById('mute');
         const fsBtn = document.getElementById('fullscreen');
         const progress = document.getElementById('progress');
@@ -578,24 +673,85 @@
         let isScrubbing = false;
         let controlsTimeout;
         let isAutoplayInitial = config.autoplay;
+        let isYoutubeLive = false;
 
+        const detectYoutubeLive = () => {
+            const videoData = ytPlayer?.getVideoData?.();
+            if (typeof videoData?.isLive === 'boolean') {
+                isYoutubeLive = videoData.isLive;
+                return isYoutubeLive;
+            }
+            const duration = ytPlayer?.getDuration?.() || 0;
+            if (ytPlayer?.getPlayerState?.() === window.YT?.PlayerState?.PLAYING && duration === 0) {
+                isYoutubeLive = true;
+            }
+            return isYoutubeLive;
+        };
+        const jumpToLive = () => {
+            const duration = ytPlayer?.getDuration?.() || 0;
+            if (duration > 0) ytPlayer?.seekTo?.(duration, true);
+            ytPlayer?.playVideo?.();
+        };
         const updateMuteIcon = () => {
             if (muteIcon && typeof ytPlayer?.isMuted === 'function') {
                 muteIcon.className = ytPlayer.isMuted() ? 'fas fa-volume-mute' : 'fas fa-volume-up';
             }
         };
-        const updateUI = () => {
-            if (durEl) durEl.textContent = formatTime(ytPlayer?.getDuration?.() || 0);
-            updateMuteIcon();
-        };
         const updateProgress = () => {
+            const live = detectYoutubeLive();
             const currentTime = ytPlayer?.getCurrentTime?.() || 0;
             const duration = ytPlayer?.getDuration?.() || 0;
-            if (curEl) curEl.textContent = formatTime(currentTime);
-            if (!isScrubbing && progressBar?.style && duration > 0) progressBar.style.width = `${currentTime / duration * 100}%`;
-            if (bufferBar?.style && typeof ytPlayer?.getVideoLoadedFraction === 'function') {
-                bufferBar.style.width = `${ytPlayer.getVideoLoadedFraction() * 100}%`;
+
+            playerContainer.classList.toggle('is-live', live);
+            if (liveBadge) liveBadge.style.display = live ? 'inline-flex' : 'none';
+
+            if (live) {
+                const hasDvrWindow = duration > 0;
+                const behind = hasDvrWindow ? Math.max(0, duration - currentTime) : 0;
+                const isBehindLive = hasDvrWindow && behind > 15;
+
+                liveBadge?.classList.toggle('is-behind-live', isBehindLive);
+                progress?.classList.toggle('is-unseekable', !hasDvrWindow);
+
+                if (config.showProgressBar) {
+                    if (durEl) durEl.style.display = 'none';
+                    if (curEl) {
+                        curEl.style.display = isBehindLive ? '' : 'none';
+                        if (isBehindLive) curEl.textContent = `-${formatTime(behind)}`;
+                    }
+                    if (!isScrubbing && progressBar?.style) {
+                        progressBar.style.width = hasDvrWindow ? `${Math.min(100, currentTime / duration * 100)}%` : '100%';
+                    }
+                    if (bufferBar?.style) {
+                        if (hasDvrWindow && typeof ytPlayer?.getVideoLoadedFraction === 'function') {
+                            bufferBar.style.width = `${ytPlayer.getVideoLoadedFraction() * 100}%`;
+                        } else if (!hasDvrWindow) {
+                            bufferBar.style.width = '100%';
+                        }
+                    }
+                }
+                return;
             }
+
+            progress?.classList.remove('is-unseekable');
+            if (config.showProgressBar) {
+                if (curEl) {
+                    curEl.style.display = '';
+                    curEl.textContent = formatTime(currentTime);
+                }
+                if (durEl) {
+                    durEl.style.display = '';
+                    durEl.textContent = formatTime(duration);
+                }
+                if (!isScrubbing && progressBar?.style && duration > 0) progressBar.style.width = `${currentTime / duration * 100}%`;
+                if (bufferBar?.style && typeof ytPlayer?.getVideoLoadedFraction === 'function') {
+                    bufferBar.style.width = `${ytPlayer.getVideoLoadedFraction() * 100}%`;
+                }
+            }
+        };
+        const updateUI = () => {
+            updateProgress();
+            updateMuteIcon();
         };
         const hidePlayerControls = () => {
             if (ytPlayer?.getPlayerState?.() !== window.YT?.PlayerState?.PLAYING) return;
@@ -663,6 +819,7 @@
             bigPlayBtn?.addEventListener('click', togglePlay);
             rewindBtn?.addEventListener('click', () => seek(-10));
             forwardBtn?.addEventListener('click', () => seek(10));
+            liveBadge?.addEventListener('click', jumpToLive);
             muteBtn?.addEventListener('click', toggleMute);
             fsBtn?.addEventListener('click', toggleFullscreen);
             progress?.addEventListener('pointerdown', onScrubStart);

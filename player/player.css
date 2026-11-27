@@ -85,7 +85,7 @@ video, #youtube-player {
 .progress__bar { background: var(--player-accent-color); }
 .progress__buffer { background: rgba(255, 255, 255, .5); }
 
-.player button, .player .time {
+:where(.controls button, .controls .time) {
     background: transparent;
     border: none;
     color: inherit;
@@ -98,11 +98,38 @@ video, #youtube-player {
     padding: 8px;
     transition: opacity .2s;
 }
-.player button { flex-shrink: 0; }
-.player button:hover { opacity: .8; }
+:where(.controls button) { flex-shrink: 0; }
+:where(.controls button:hover) { opacity: .8; }
 .spacer { flex-grow: 1; }
-.player .time { font-variant-numeric: tabular-nums; font-size: 14px; padding: 4px 8px; cursor: default; }
-.player .time:hover { opacity: 1; }
+:where(.controls .time) { font-variant-numeric: tabular-nums; font-size: 14px; padding: 4px 8px; cursor: default; }
+:where(.controls .time:hover) { opacity: 1; }
+.controls .live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    color: var(--player-accent-color);
+}
+.controls .live-badge .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ff3b30;
+    flex-shrink: 0;
+}
+.controls .live-badge.is-behind-live .live-dot {
+    background: rgba(255, 255, 255, 0.5);
+}
+.player.is-live .progress.is-unseekable {
+    cursor: default;
+}
 
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; }
 .big-play-button {

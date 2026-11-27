@@ -739,6 +739,7 @@
             <button id="rewindBtn" title="倒退 10 秒" aria-label="倒退 10 秒" ${!showRewind ? 'style="display:none;"' : ""}><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
             <button id="play" title="播放/暫停" aria-label="播放/暫停" ${!showPlayPause ? 'style="display:none;"' : ""}><i class="fas fa-play" aria-hidden="true"></i></button>
             <button id="forwardBtn" title="快轉 10 秒" aria-label="快轉 10 秒" ${!showForward ? 'style="display:none;"' : ""}><i class="fas fa-rotate-right" aria-hidden="true"></i></button>
+            <button type="button" id="liveBadge" class="live-badge" title="跳至最新直播" aria-label="直播中，點擊跳至最新進度" style="display:none;"><span class="live-dot" aria-hidden="true"></span><span>LIVE</span></button>
             <div class="spacer"></div>
             <button id="mute" title="靜音" aria-label="靜音" ${!showVolume ? 'style="display:none;"' : ""}><i class="fas fa-volume-up" aria-hidden="true"></i></button>
             <div class="settings-container" id="settingsContainer" ${!hasStaticSettings ? 'style="display:none;"' : ""}>
@@ -800,8 +801,8 @@
     </div>
 </div>`;
             const script = type === 'youtube'
-                ? VideoTool_getYoutubeScript(videoId, autoplay, loop)
-                : VideoTool_getFileHlsScript(type, url, { hasStaticSettings, showAirplay, showQualityControl });
+                ? VideoTool_getYoutubeScript(videoId, autoplay, loop, showProgressBar)
+                : VideoTool_getFileHlsScript(type, url, { hasStaticSettings, showAirplay, showQualityControl, showProgressBar });
 
             return `<!doctype html>
 <html lang="zh-Hant">
@@ -850,12 +851,16 @@
     .progress__bar, .progress__buffer { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; }
     .progress__bar { background: var(--player-accent-color); }
     .progress__buffer { background: rgba(255, 255, 255, .5); }
-    .player button, .player .time { background: transparent; border: none; color: inherit; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 50%; padding: 8px; transition: opacity .2s; }
-    .player button { flex-shrink: 0; }
-    .player button:hover { opacity: .8; }
+    :where(.controls button, .controls .time) { background: transparent; border: none; color: inherit; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 50%; padding: 8px; transition: opacity .2s; }
+    :where(.controls button) { flex-shrink: 0; }
+    :where(.controls button:hover) { opacity: .8; }
     .spacer { flex-grow: 1; }
-    .player .time { font-variant-numeric: tabular-nums; font-size: 14px; padding: 4px 8px; cursor: default; }
-    .player .time:hover { opacity: 1; }
+    :where(.controls .time) { font-variant-numeric: tabular-nums; font-size: 14px; padding: 4px 8px; cursor: default; }
+    :where(.controls .time:hover) { opacity: 1; }
+    .controls .live-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); font-family: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; line-height: 1; color: var(--player-accent-color); }
+    .controls .live-badge .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff3b30; flex-shrink: 0; }
+    .controls .live-badge.is-behind-live .live-dot { background: rgba(255, 255, 255, 0.5); }
+    .player.is-live .progress.is-unseekable { cursor: default; }
     .overlay { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; pointer-events: none; }
     .big-play-button { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: transparent; color: var(--player-accent-color); font-size: 48px; display: grid; place-items: center; pointer-events: auto; border: none; border-radius: 50%; padding: 16px; cursor: pointer; z-index: 2; transition: transform .2s, opacity .3s; }
     .big-play-button:hover { transform: translate(-50%, -50%) scale(1.1); }
@@ -904,16 +909,21 @@
         const hasStaticSettings = Boolean(menuConfig.hasStaticSettings);
         const showAirplay = Boolean(menuConfig.showAirplay);
         const showQualityControl = Boolean(menuConfig.showQualityControl);
+        const showProgressBar = Boolean(menuConfig.showProgressBar);
         return `<script>
-    const player = document.getElementById('player'), video = document.getElementById('video'), playBtn = document.getElementById('play'), bigPlayBtn = document.getElementById('bigPlay'), rewindBtn = document.getElementById('rewindBtn'), forwardBtn = document.getElementById('forwardBtn'), muteBtn = document.getElementById('mute'), fsBtn = document.getElementById('fullscreen'), progress = document.getElementById('progress'), progressBar = document.getElementById('progressBar'), bufferBar = document.getElementById('bufferBar'), curEl = document.getElementById('current'), durEl = document.getElementById('duration'), rewindIndicator = document.getElementById('rewindIndicator'), forwardIndicator = document.getElementById('forwardIndicator'), playIcon = playBtn?.querySelector('i'), muteIcon = muteBtn?.querySelector('i'), fsIcon = fsBtn?.querySelector('i');
+    const player = document.getElementById('player'), video = document.getElementById('video'), playBtn = document.getElementById('play'), bigPlayBtn = document.getElementById('bigPlay'), rewindBtn = document.getElementById('rewindBtn'), forwardBtn = document.getElementById('forwardBtn'), liveBadge = document.getElementById('liveBadge'), muteBtn = document.getElementById('mute'), fsBtn = document.getElementById('fullscreen'), progress = document.getElementById('progress'), progressBar = document.getElementById('progressBar'), bufferBar = document.getElementById('bufferBar'), curEl = document.getElementById('current'), durEl = document.getElementById('duration'), rewindIndicator = document.getElementById('rewindIndicator'), forwardIndicator = document.getElementById('forwardIndicator'), playIcon = playBtn?.querySelector('i'), muteIcon = muteBtn?.querySelector('i'), fsIcon = fsBtn?.querySelector('i');
     const isEmbedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
     if (isEmbedded) { document.documentElement.style.height = '100%'; document.body.style.height = '100%'; player.classList.add('is-embedded'); }
-    let hls, isScrubbing = false, lastTap = 0, singleTapTimer, controlsTimeout, seekIndicatorTimer;
+    let hls, isHlsLive = false, isScrubbing = false, lastTap = 0, singleTapTimer, controlsTimeout, seekIndicatorTimer;
     let isAutoplayInitial = video.autoplay;
     document.addEventListener('contextmenu', e => e.preventDefault());
     const hidePlayerControls = () => { if (!video.paused && !menuController.isOpen()) player.classList.add('hide-controls'); }, showPlayerControls = () => { clearTimeout(controlsTimeout); player.classList.remove('hide-controls'); if (!video.paused && !menuController.isOpen()) { controlsTimeout = setTimeout(hidePlayerControls, 3000); } };
     const togglePlay = () => video.paused ? video.play().catch(() => {}) : video.pause();
-    const seek = (seconds) => { if (isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds)); };
+    const isLiveStream = () => isHlsLive || video.duration === Infinity;
+    const getSeekableRange = () => { if (!video.seekable || video.seekable.length === 0) return null; const start = video.seekable.start(0), end = video.seekable.end(video.seekable.length - 1); return (isFinite(start) && isFinite(end) && end - start > 1) ? { start, end } : null; };
+    const getLiveEdge = () => { const range = getSeekableRange(); if (hls && Number.isFinite(hls.liveSyncPosition)) return range ? Math.min(hls.liveSyncPosition, range.end) : hls.liveSyncPosition; return range ? range.end : null; };
+    const jumpToLive = () => { const liveEdge = getLiveEdge(); if (liveEdge !== null) video.currentTime = liveEdge; if (video.paused) video.play().catch(() => {}); };
+    const seek = (seconds) => { if (isFinite(video.duration)) { video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds)); return; } const range = getSeekableRange(); if (range) video.currentTime = Math.max(range.start, Math.min(range.end, video.currentTime + seconds)); };
     const toggleMute = () => video.muted = !video.muted;
     const toggleFullscreen = () => { if (document.fullscreenElement) { document.exitFullscreen(); } else if (player.requestFullscreen) { player.requestFullscreen(); } else if (video.webkitEnterFullscreen) { video.webkitEnterFullscreen(); } };
     const togglePip = () => document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.();
@@ -969,12 +979,37 @@
             else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
             else hls.destroy();
         });
+        hls.on(Hls.Events.LEVEL_LOADED, (event, data) => { isHlsLive = Boolean(data?.details?.live); updateTimeAndProgressUI(); });
         if (${showQualityControl}) hls.on(Hls.Events.MANIFEST_PARSED, (event, data) => menuController.setQualityLevels(data.levels));
     } else {
         video.src = sourceUrl;
     }
     if (video.muted && muteIcon) { muteIcon.className = 'fas fa-volume-mute'; }
     const formatTime = (time) => (!isFinite(time) || time < 0) ? "0:00" : \`\${Math.floor(time / 60)}:\${String(Math.floor(time % 60)).padStart(2, "0")}\`;
+    const updateTimeAndProgressUI = () => {
+        const live = isLiveStream();
+        player.classList.toggle('is-live', live);
+        if (liveBadge) liveBadge.style.display = live ? 'inline-flex' : 'none';
+        if (live) {
+            const range = getSeekableRange(), liveEdge = getLiveEdge(), behind = liveEdge !== null ? Math.max(0, liveEdge - video.currentTime) : 0, isBehindLive = liveEdge !== null && behind > 15;
+            liveBadge?.classList.toggle('is-behind-live', isBehindLive);
+            progress?.classList.toggle('is-unseekable', !range);
+            if (${showProgressBar}) {
+                if (durEl) durEl.style.display = 'none';
+                if (curEl) { curEl.style.display = isBehindLive ? '' : 'none'; if (isBehindLive) curEl.textContent = \`-\${formatTime(behind)}\`; }
+                if (!isScrubbing && progressBar?.style) progressBar.style.width = range ? \`\${Math.min(Math.max((video.currentTime - range.start) / (range.end - range.start), 0), 1) * 100}%\` : '100%';
+                if (bufferBar?.style) { if (range && video.buffered.length > 0) bufferBar.style.width = \`\${Math.min(Math.max((video.buffered.end(video.buffered.length - 1) - range.start) / (range.end - range.start), 0), 1) * 100}%\`; else if (!range) bufferBar.style.width = '100%'; }
+            }
+            return;
+        }
+        progress?.classList.remove('is-unseekable');
+        if (${showProgressBar}) {
+            if (curEl) { curEl.style.display = ''; curEl.textContent = formatTime(video.currentTime); }
+            if (durEl) { durEl.style.display = ''; durEl.textContent = formatTime(video.duration); }
+            if (!isScrubbing && progressBar?.style && video.duration) progressBar.style.width = \`\${video.currentTime / video.duration * 100}%\`;
+            if (video.buffered.length > 0 && bufferBar?.style && video.duration) bufferBar.style.width = \`\${video.buffered.end(video.buffered.length - 1) / video.duration * 100}%\`;
+        }
+    };
     const showSeekIndicator = (indicator) => {
         if (!indicator) return;
         clearTimeout(seekIndicatorTimer);
@@ -983,13 +1018,14 @@
         indicator.classList.add("show");
         seekIndicatorTimer = setTimeout(() => indicator.classList.remove("show"), 600);
     };
-    video.addEventListener('loadedmetadata', () => { if (!isEmbedded && video.videoWidth && video.videoHeight) player.style.aspectRatio = \`\${video.videoWidth} / \${video.videoHeight}\`; if (durEl) durEl.textContent = formatTime(video.duration); });
-    video.addEventListener('timeupdate', () => { if (curEl) curEl.textContent = formatTime(video.currentTime); if (!isScrubbing && progressBar?.style && video.duration) progressBar.style.width = \`\${video.currentTime / video.duration * 100}%\`; });
-    video.addEventListener('progress', () => { if (video.buffered.length > 0 && bufferBar?.style && video.duration) { bufferBar.style.width = \`\${video.buffered.end(video.buffered.length - 1) / video.duration * 100}%\`; } });
+    video.addEventListener('loadedmetadata', () => { if (!isEmbedded && video.videoWidth && video.videoHeight) player.style.aspectRatio = \`\${video.videoWidth} / \${video.videoHeight}\`; updateTimeAndProgressUI(); });
+    video.addEventListener('durationchange', updateTimeAndProgressUI);
+    video.addEventListener('timeupdate', updateTimeAndProgressUI);
+    video.addEventListener('progress', updateTimeAndProgressUI);
     video.addEventListener('volumechange', () => { if (muteIcon) muteIcon.className = video.muted ? 'fas fa-volume-mute' : 'fas fa-volume-up'; });
     video.addEventListener('play', () => { player.classList.add('is-playing'); if (playIcon) playIcon.className = 'fas fa-pause'; if (isAutoplayInitial) { isAutoplayInitial = false; return; } showPlayerControls(); });
     video.addEventListener('pause', () => { player.classList.remove('is-playing'); if (playIcon) playIcon.className = 'fas fa-play'; showPlayerControls(); });
-    playBtn?.addEventListener('click', togglePlay); bigPlayBtn?.addEventListener('click', togglePlay); rewindBtn?.addEventListener('click', () => seek(-10)); forwardBtn?.addEventListener('click', () => seek(10)); muteBtn?.addEventListener('click', toggleMute); fsBtn?.addEventListener('click', toggleFullscreen);
+    playBtn?.addEventListener('click', togglePlay); bigPlayBtn?.addEventListener('click', togglePlay); rewindBtn?.addEventListener('click', () => seek(-10)); forwardBtn?.addEventListener('click', () => seek(10)); liveBadge?.addEventListener('click', jumpToLive); muteBtn?.addEventListener('click', toggleMute); fsBtn?.addEventListener('click', toggleFullscreen);
     player.addEventListener('mousemove', showPlayerControls); player.addEventListener('touchstart', showPlayerControls, { passive: true }); player.addEventListener('mouseleave', hidePlayerControls);
     player.addEventListener('click', (e) => {
         if (e.target.closest('.controls') || e.target.closest('.big-play-button')) return;
@@ -998,7 +1034,7 @@
         if (tapLength < 300 && tapLength > 0) { const rect = player.getBoundingClientRect(), seekSeconds = e.clientX - rect.left < rect.width / 2 ? -10 : 10; seek(seekSeconds); showSeekIndicator(seekSeconds < 0 ? rewindIndicator : forwardIndicator); } else { singleTapTimer = setTimeout(togglePlay, 300); }
         lastTap = Date.now();
     });
-    const scrub = (e) => { const rect = progress.getBoundingClientRect(); if (!isFinite(video.duration) || rect.width <= 0) return; const percent = (e.clientX - rect.left) / rect.width; video.currentTime = Math.min(Math.max(percent, 0), 1) * video.duration; };
+    const scrub = (e) => { const rect = progress.getBoundingClientRect(); if (rect.width <= 0) return; const percent = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1); if (isFinite(video.duration)) { video.currentTime = percent * video.duration; return; } const range = getSeekableRange(); if (range) video.currentTime = range.start + percent * (range.end - range.start); };
     progress?.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return; isScrubbing = true; document.body.style.cursor = "ew-resize"; progress.setPointerCapture(e.pointerId); scrub(e);
         const onPointerMove = (e) => { if (isScrubbing) scrub(e); };
@@ -1010,12 +1046,13 @@
 <\/script>`;
     }
 
-    function VideoTool_getYoutubeScript(videoId, autoplay, loop) {
+    function VideoTool_getYoutubeScript(videoId, autoplay, loop, showProgressBar = false) {
         const safeVideoId = serializeForInlineScript(videoId);
+        const hasProgressBar = Boolean(showProgressBar);
         return `<script>
     const tag = document.createElement("script"); tag.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(tag);
-    const playerContainer = document.getElementById("player"), ytIframe = document.getElementById("youtube-player"), playBtn = document.getElementById("play"), bigPlayBtn = document.getElementById("bigPlay"), rewindBtn = document.getElementById("rewindBtn"), forwardBtn = document.getElementById("forwardBtn"), muteBtn = document.getElementById("mute"), fsBtn = document.getElementById("fullscreen"), progress = document.getElementById("progress"), progressBar = document.getElementById("progressBar"), bufferBar = document.getElementById("bufferBar"), curEl = document.getElementById("current"), durEl = document.getElementById("duration"), playIcon = playBtn?.querySelector('i'), muteIcon = muteBtn?.querySelector('i'), fsIcon = fsBtn?.querySelector('i');
-    let ytPlayer, progressUpdateInterval, isScrubbing = false, controlsTimeout;
+    const playerContainer = document.getElementById("player"), ytIframe = document.getElementById("youtube-player"), playBtn = document.getElementById("play"), bigPlayBtn = document.getElementById("bigPlay"), rewindBtn = document.getElementById("rewindBtn"), forwardBtn = document.getElementById("forwardBtn"), liveBadge = document.getElementById("liveBadge"), muteBtn = document.getElementById("mute"), fsBtn = document.getElementById("fullscreen"), progress = document.getElementById("progress"), progressBar = document.getElementById("progressBar"), bufferBar = document.getElementById("bufferBar"), curEl = document.getElementById("current"), durEl = document.getElementById("duration"), playIcon = playBtn?.querySelector('i'), muteIcon = muteBtn?.querySelector('i'), fsIcon = fsBtn?.querySelector('i');
+    let ytPlayer, progressUpdateInterval, isScrubbing = false, controlsTimeout, isYoutubeLive = false;
     let isAutoplayInitial = ${Boolean(autoplay)};
     window.onYouTubeIframeAPIReady = () => {
         const params = new URLSearchParams({
@@ -1058,6 +1095,7 @@
         bigPlayBtn?.addEventListener("click", togglePlay);
         rewindBtn?.addEventListener("click", () => seek(-10));
         forwardBtn?.addEventListener("click", () => seek(10));
+        liveBadge?.addEventListener("click", jumpToLive);
         muteBtn?.addEventListener("click", toggleMute);
         fsBtn?.addEventListener("click", toggleFullscreen);
         progress?.addEventListener('pointerdown', onScrubStart);
@@ -1074,14 +1112,35 @@
         playerContainer.addEventListener('mouseleave', hidePlayerControls);
         document.addEventListener("keydown", handleKeydown);
     };
+    const detectYoutubeLive = () => { const videoData = ytPlayer?.getVideoData?.(); if (typeof videoData?.isLive === 'boolean') { isYoutubeLive = videoData.isLive; return isYoutubeLive; } const duration = ytPlayer?.getDuration?.() || 0; if (ytPlayer?.getPlayerState?.() === YT.PlayerState.PLAYING && duration === 0) isYoutubeLive = true; return isYoutubeLive; };
+    const jumpToLive = () => { const duration = ytPlayer?.getDuration?.() || 0; if (duration > 0) ytPlayer?.seekTo?.(duration, true); ytPlayer?.playVideo?.(); };
     const updateMuteIcon = () => { if (muteIcon && typeof ytPlayer?.isMuted === 'function') muteIcon.className = ytPlayer.isMuted() ? 'fas fa-volume-mute' : 'fas fa-volume-up'; };
-    const updateUI = () => { if (durEl) durEl.textContent = formatTime(ytPlayer?.getDuration?.() || 0); updateMuteIcon(); };
+    const updateUI = () => { updateProgress(); updateMuteIcon(); };
     const updateProgress = () => {
+        const live = detectYoutubeLive();
         const currentTime = ytPlayer?.getCurrentTime?.() || 0;
         const duration = ytPlayer?.getDuration?.() || 0;
-        if (curEl) curEl.textContent = formatTime(currentTime);
-        if (!isScrubbing && progressBar?.style && duration > 0) progressBar.style.width = \`\${currentTime / duration * 100}%\`;
-        if (bufferBar?.style && typeof ytPlayer?.getVideoLoadedFraction === 'function') bufferBar.style.width = \`\${ytPlayer.getVideoLoadedFraction() * 100}%\`;
+        playerContainer.classList.toggle('is-live', live);
+        if (liveBadge) liveBadge.style.display = live ? 'inline-flex' : 'none';
+        if (live) {
+            const hasDvrWindow = duration > 0, behind = hasDvrWindow ? Math.max(0, duration - currentTime) : 0, isBehindLive = hasDvrWindow && behind > 15;
+            liveBadge?.classList.toggle('is-behind-live', isBehindLive);
+            progress?.classList.toggle('is-unseekable', !hasDvrWindow);
+            if (${hasProgressBar}) {
+                if (durEl) durEl.style.display = 'none';
+                if (curEl) { curEl.style.display = isBehindLive ? '' : 'none'; if (isBehindLive) curEl.textContent = \`-\${formatTime(behind)}\`; }
+                if (!isScrubbing && progressBar?.style) progressBar.style.width = hasDvrWindow ? \`\${Math.min(100, currentTime / duration * 100)}%\` : '100%';
+                if (bufferBar?.style) { if (hasDvrWindow && typeof ytPlayer?.getVideoLoadedFraction === 'function') bufferBar.style.width = \`\${ytPlayer.getVideoLoadedFraction() * 100}%\`; else if (!hasDvrWindow) bufferBar.style.width = '100%'; }
+            }
+            return;
+        }
+        progress?.classList.remove('is-unseekable');
+        if (${hasProgressBar}) {
+            if (curEl) { curEl.style.display = ''; curEl.textContent = formatTime(currentTime); }
+            if (durEl) { durEl.style.display = ''; durEl.textContent = formatTime(duration); }
+            if (!isScrubbing && progressBar?.style && duration > 0) progressBar.style.width = \`\${currentTime / duration * 100}%\`;
+            if (bufferBar?.style && typeof ytPlayer?.getVideoLoadedFraction === 'function') bufferBar.style.width = \`\${ytPlayer.getVideoLoadedFraction() * 100}%\`;
+        }
     };
     const hidePlayerControls = () => { if (ytPlayer?.getPlayerState?.() !== YT.PlayerState.PLAYING) return; playerContainer.classList.add('hide-controls'); };
     const showPlayerControls = () => { clearTimeout(controlsTimeout); playerContainer.classList.remove('hide-controls'); if (ytPlayer?.getPlayerState?.() === YT.PlayerState.PLAYING) controlsTimeout = setTimeout(hidePlayerControls, 3000); };
