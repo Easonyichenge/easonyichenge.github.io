@@ -81,7 +81,7 @@
             showForward: has('fw'),
             showProgressBar: has('bar'),
             showVolume: has('vol'),
-            showSpeedControl: !isYoutube && has('spd'),
+            showSpeedControl: has('spd'),
             showQualityControl: isHLS && has('ql'),
             showPip: !isYoutube && has('pip'),
             showAirplay: !isYoutube && has('air'),
@@ -133,12 +133,13 @@
         const player = document.getElementById('player');
         const controls = player.querySelector('.controls');
         const isEmbedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
-        const hasStaticSettings = config.showSpeedControl || config.showPip || config.showSubtitles || config.showQualityControl;
-        const hasAnySettings = hasStaticSettings || config.showAirplay;
+        const isYoutube = config.type === 'youtube';
+        const hasStaticSettings = (!isYoutube && config.showSpeedControl) || config.showPip || config.showSubtitles || config.showQualityControl;
+        const hasAnySettings = hasStaticSettings || config.showAirplay || (isYoutube && config.showSpeedControl);
         const controlsHidden = !config.showPlayPause && !config.showRewind && !config.showForward && !config.showProgressBar && !config.showVolume && !hasAnySettings && !config.showFullscreen;
 
         if (isEmbedded) player.classList.add('is-embedded');
-        if (config.type === 'youtube') player.classList.add('is-youtube');
+        if (isYoutube) player.classList.add('is-youtube');
         if (controlsHidden) player.classList.add('controls-completely-disabled');
 
         const toggleDisplay = (el, visible, displayVal = '') => {
@@ -157,12 +158,12 @@
         toggleDisplay(document.getElementById('settingsContainer'), hasStaticSettings);
         toggleDisplay(document.getElementById('fullscreen'), config.showFullscreen);
 
-        toggleDisplay(document.getElementById('speedMenuEntry'), config.showSpeedControl);
+        toggleDisplay(document.getElementById('speedMenuEntry'), !isYoutube && config.showSpeedControl);
         toggleDisplay(document.getElementById('qualityMenuEntry'), config.showQualityControl);
         toggleDisplay(document.getElementById('captionsMenuEntry'), config.showSubtitles);
         toggleDisplay(document.getElementById('pipMenuEntry'), config.showPip);
 
-        if (config.showSpeedControl) {
+        if (!isYoutube && config.showSpeedControl) {
             const speedList = document.getElementById('speedOptionsList');
             speedList.replaceChildren();
             SPEED_OPTIONS.forEach(speed => {
@@ -178,12 +179,18 @@
         }
     }
 
-    function createSettingsMenuController({ video, getHls, hasStaticSettings, onPip, onAirplay, onOpen, onClose }) {
+    function createSettingsMenuController({ video, getHls, onSpeedChange, onCaptionChange, onPip, onAirplay, onOpen, onClose }) {
         const settingsContainer = document.getElementById('settingsContainer');
         const settingsBtn = document.getElementById('settingsBtn');
         const settingsMenu = document.getElementById('settingsMenu');
+        const speedEntry = document.getElementById('speedMenuEntry');
+        const qualityEntry = document.getElementById('qualityMenuEntry');
+        const captionsEntry = document.getElementById('captionsMenuEntry');
+        const pipEntry = document.getElementById('pipMenuEntry');
         const airplayEntry = document.getElementById('airplayMenuEntry');
+        const speedList = document.getElementById('speedOptionsList');
         const qualityList = document.getElementById('qualityOptionsList');
+        const captionList = document.getElementById('captionOptionsList');
 
         if (!settingsContainer || !settingsBtn || !settingsMenu) {
             return {
@@ -192,10 +199,14 @@
                 close: () => {},
                 setAirplayAvailable: () => {},
                 setQualityLevels: () => {},
+                setSpeedOptions: () => {},
+                syncSpeedValue: () => {},
+                setCaptionOptions: () => {},
             };
         }
 
         const isOpen = () => settingsMenu.classList.contains('show');
+        const isEntryVisible = entry => Boolean(entry && entry.style.display !== 'none');
 
         const showPanel = panelId => {
             settingsMenu.querySelectorAll('.settings-menu-panel').forEach(panel => {
@@ -226,6 +237,12 @@
             onClose?.();
         };
 
+        const updateSettingsVisibility = () => {
+            const anyVisible = [speedEntry, qualityEntry, captionsEntry, pipEntry, airplayEntry].some(isEntryVisible);
+            settingsContainer.style.display = anyVisible ? '' : 'none';
+            if (!anyVisible) close();
+        };
+
         const setActiveOption = (panelId, activeBtn) => {
             settingsMenu.querySelectorAll(`[data-panel-id="${panelId}"] .menu-option`).forEach(btn => {
                 const isSelected = btn === activeBtn;
@@ -241,8 +258,7 @@
 
         const setAirplayAvailable = available => {
             if (airplayEntry) airplayEntry.style.display = available ? '' : 'none';
-            settingsContainer.style.display = (hasStaticSettings || available) ? '' : 'none';
-            if (!available && !hasStaticSettings) close();
+            updateSettingsVisibility();
         };
 
         const setQualityLevels = levels => {
@@ -254,6 +270,62 @@
                     qualityList.appendChild(createMenuOptionItem(`${lvl.height}p`, { level: index }, false));
                 });
             }
+        };
+
+        const syncSpeedValue = rate => {
+            const rateStr = String(rate);
+            const activeBtn = speedList?.querySelector(`.menu-option[data-speed="${CSS.escape(rateStr)}"]`) || null;
+            setMainValue('speed', rate === 1 ? '正常' : `${rate}x`);
+            if (activeBtn) setActiveOption('speed', activeBtn);
+        };
+
+        const setSpeedOptions = (rates, currentRate = 1) => {
+            const validRates = Array.isArray(rates) ? rates : [];
+            const visible = validRates.length > 1;
+            if (speedEntry) speedEntry.style.display = visible ? '' : 'none';
+            if (speedList) {
+                speedList.replaceChildren();
+                if (visible) {
+                    validRates.forEach(rate => {
+                        speedList.appendChild(createMenuOptionItem(rate === 1 ? '正常' : `${rate}x`, { speed: rate }, rate === currentRate));
+                    });
+                }
+            }
+            syncSpeedValue(visible ? currentRate : 1);
+            if (!visible && settingsMenu.querySelector('.settings-menu-panel.active')?.dataset.panelId === 'speed') {
+                showPanel('main');
+            }
+            updateSettingsVisibility();
+        };
+
+        const syncCaptionValue = langKey => {
+            const targetKey = String(langKey ?? 'off');
+            const activeBtn = captionList?.querySelector(`.menu-option[data-lang="${CSS.escape(targetKey)}"]`)
+                || captionList?.querySelector('.menu-option[data-lang="off"]')
+                || null;
+            const labelText = activeBtn?.querySelector('.menu-option-label')?.textContent || '關閉';
+            setMainValue('captions', targetKey === 'off' ? '關閉' : labelText);
+            if (activeBtn) setActiveOption('captions', activeBtn);
+        };
+
+        const setCaptionOptions = (tracks, activeKey = 'off') => {
+            const validTracks = Array.isArray(tracks) ? tracks : [];
+            const visible = validTracks.length > 0;
+            if (captionsEntry) captionsEntry.style.display = visible ? '' : 'none';
+            if (captionList) {
+                captionList.replaceChildren();
+                captionList.appendChild(createMenuOptionItem('關閉', { lang: 'off' }, activeKey === 'off'));
+                if (visible) {
+                    validTracks.forEach(track => {
+                        captionList.appendChild(createMenuOptionItem(track.label, { lang: track.key }, track.key === activeKey));
+                    });
+                }
+            }
+            syncCaptionValue(visible ? activeKey : 'off');
+            if (!visible && settingsMenu.querySelector('.settings-menu-panel.active')?.dataset.panelId === 'captions') {
+                showPanel('main');
+            }
+            updateSettingsVisibility();
         };
 
         settingsBtn.addEventListener('click', e => {
@@ -283,13 +355,19 @@
                 onAirplay?.();
                 close();
             } else if (speed !== undefined) {
-                video.playbackRate = parseFloat(speed);
+                const parsedSpeed = parseFloat(speed);
+                if (onSpeedChange) onSpeedChange(parsedSpeed);
+                else if (video) video.playbackRate = parsedSpeed;
                 setMainValue('speed', speed === '1' ? '正常' : `${speed}x`);
                 setActiveOption('speed', itemBtn);
                 close();
             } else if (lang !== undefined) {
-                for (const track of video.textTracks) {
-                    track.mode = track.language === lang ? 'showing' : 'hidden';
+                if (onCaptionChange) {
+                    onCaptionChange(lang);
+                } else if (video) {
+                    for (const track of video.textTracks) {
+                        track.mode = track.language === lang ? 'showing' : 'hidden';
+                    }
                 }
                 const labelText = itemBtn.querySelector('.menu-option-label')?.textContent || '關閉';
                 setMainValue('captions', lang === 'off' ? '關閉' : labelText);
@@ -318,7 +396,16 @@
             }
         });
 
-        return { isOpen, open, close, setAirplayAvailable, setQualityLevels };
+        return {
+            isOpen,
+            open,
+            close,
+            setAirplayAvailable,
+            setQualityLevels,
+            setSpeedOptions,
+            syncSpeedValue,
+            setCaptionOptions,
+        };
     }
 
     function initFileOrHlsPlayer(config) {
@@ -403,18 +490,16 @@
             if (live) {
                 const range = getSeekableRange();
                 const liveEdge = getLiveEdge();
-                const behind = (liveEdge !== null) ? Math.max(0, liveEdge - video.currentTime) : 0;
-                const isBehindLive = liveEdge !== null && behind > 15;
+                const hasStarted = video.played.length > 0 || video.currentTime > 0;
+                const behind = (hasStarted && liveEdge !== null) ? Math.max(0, liveEdge - video.currentTime) : 0;
+                const isBehindLive = hasStarted && liveEdge !== null && behind > 15;
 
                 liveBadge?.classList.toggle('is-behind-live', isBehindLive);
                 progress?.classList.toggle('is-unseekable', !range);
 
                 if (config.showProgressBar) {
                     if (durEl) durEl.style.display = 'none';
-                    if (curEl) {
-                        curEl.style.display = isBehindLive ? '' : 'none';
-                        if (isBehindLive) curEl.textContent = `-${formatTime(behind)}`;
-                    }
+                    if (curEl) curEl.style.display = 'none';
                     if (!isScrubbing && progressBar?.style) {
                         if (range) {
                             const pct = Math.min(Math.max((video.currentTime - range.start) / (range.end - range.start), 0), 1) * 100;
@@ -428,8 +513,8 @@
                             const bufEnd = video.buffered.end(video.buffered.length - 1);
                             const bufPct = Math.min(Math.max((bufEnd - range.start) / (range.end - range.start), 0), 1) * 100;
                             bufferBar.style.width = `${bufPct}%`;
-                        } else if (!range) {
-                            bufferBar.style.width = '100%';
+                        } else {
+                            bufferBar.style.width = range ? '0%' : '100%';
                         }
                     }
                 }
@@ -483,11 +568,9 @@
         const togglePip = () => (document.pictureInPictureElement ? document.exitPictureInPicture() : video.requestPictureInPicture?.());
         const toggleAirplay = () => video.webkitShowPlaybackTargetPicker?.();
 
-        const hasStaticSettings = config.showSpeedControl || config.showPip || config.showSubtitles || config.showQualityControl;
         menuController = createSettingsMenuController({
             video,
             getHls: () => hls,
-            hasStaticSettings,
             onPip: togglePip,
             onAirplay: toggleAirplay,
             onOpen: showPlayerControls,
@@ -674,6 +757,70 @@
         let controlsTimeout;
         let isAutoplayInitial = config.autoplay;
         let isYoutubeLive = false;
+        let lastObservedDuration = 0;
+        let captionsModuleLoaded = false;
+        let youtubeCaptionTracks = [];
+        let lastCaptionSignature = '';
+        let lastSpeedSignature = '';
+        let menuController;
+
+        const getCaptionModuleName = () => {
+            const modules = ytPlayer?.getOptions?.();
+            if (!Array.isArray(modules)) return null;
+            if (modules.includes('captions')) return 'captions';
+            if (modules.includes('cc')) return 'cc';
+            return null;
+        };
+        const getTrackKey = (track, index) => `${track?.languageCode || ''}:${track?.kind || ''}:${index}`;
+        const findTrackKey = (tracks, activeTrack) => {
+            if (!activeTrack?.languageCode) return 'off';
+            const exactIdx = tracks.findIndex(t => t.languageCode === activeTrack.languageCode && (!activeTrack.kind || t.kind === activeTrack.kind));
+            const fallbackIdx = exactIdx >= 0 ? exactIdx : tracks.findIndex(t => t.languageCode === activeTrack.languageCode);
+            return fallbackIdx >= 0 ? getTrackKey(tracks[fallbackIdx], fallbackIdx) : 'off';
+        };
+        const syncYoutubeSpeedMenu = () => {
+            if (!config.showSpeedControl || !menuController) return;
+            if (isYoutubeLive) {
+                if (lastSpeedSignature !== 'live') {
+                    lastSpeedSignature = 'live';
+                    menuController.setSpeedOptions([], 1);
+                }
+                return;
+            }
+            const rates = ytPlayer?.getAvailablePlaybackRates?.();
+            if (!Array.isArray(rates)) return;
+            const currentRate = ytPlayer?.getPlaybackRate?.() || 1;
+            const sig = `${rates.join(',')}|${currentRate}`;
+            if (sig === lastSpeedSignature) return;
+            lastSpeedSignature = sig;
+            menuController.setSpeedOptions(rates, currentRate);
+        };
+        const syncYoutubeCaptionsMenu = () => {
+            if (!menuController || playerContainer.classList.contains('controls-completely-disabled')) return;
+            const mod = getCaptionModuleName();
+            if (!mod) return;
+            const rawTracks = ytPlayer?.getOption?.(mod, 'tracklist');
+            if (!Array.isArray(rawTracks)) return;
+            const activeTrack = ytPlayer?.getOption?.(mod, 'track');
+            const activeKey = findTrackKey(rawTracks, activeTrack);
+            const sig = `${rawTracks.map((t, i) => `${getTrackKey(t, i)}:${t.displayName || t.name || t.languageName || ''}`).join('|')}#${activeKey}`;
+            if (sig === lastCaptionSignature) return;
+            lastCaptionSignature = sig;
+            youtubeCaptionTracks = rawTracks;
+            const formatted = rawTracks.map((track, index) => ({
+                key: getTrackKey(track, index),
+                label: track.displayName || track.name || track.languageName || track.languageCode || `字幕 ${index + 1}`,
+            }));
+            menuController.setCaptionOptions(formatted, activeKey);
+        };
+        const ensureYoutubeCaptionsModule = () => {
+            if (captionsModuleLoaded || !ytPlayer?.loadModule || playerContainer.classList.contains('controls-completely-disabled')) return;
+            captionsModuleLoaded = true;
+            try {
+                ytPlayer.loadModule('captions');
+            } catch {}
+            setTimeout(syncYoutubeCaptionsMenu, 250);
+        };
 
         const detectYoutubeLive = () => {
             const videoData = ytPlayer?.getVideoData?.();
@@ -681,11 +828,23 @@
                 isYoutubeLive = videoData.isLive;
                 return isYoutubeLive;
             }
-            const duration = ytPlayer?.getDuration?.() || 0;
-            if (ytPlayer?.getPlayerState?.() === window.YT?.PlayerState?.PLAYING && duration === 0) {
+            if (videoData?.isWindowedLive === true) {
                 isYoutubeLive = true;
+                return isYoutubeLive;
+            }
+            const duration = ytPlayer?.getDuration?.() || 0;
+            const isPlaying = ytPlayer?.getPlayerState?.() === window.YT?.PlayerState?.PLAYING;
+            if (isPlaying) {
+                if (duration === 0 || (lastObservedDuration > 0 && duration - lastObservedDuration > 0.5)) {
+                    isYoutubeLive = true;
+                }
+                if (duration > 0) lastObservedDuration = duration;
             }
             return isYoutubeLive;
+        };
+        const hasYoutubeDvr = () => {
+            const duration = ytPlayer?.getDuration?.() || 0;
+            return duration > 0 && ytPlayer?.getVideoData?.()?.allowLiveDvr !== false;
         };
         const jumpToLive = () => {
             const duration = ytPlayer?.getDuration?.() || 0;
@@ -699,6 +858,7 @@
         };
         const updateProgress = () => {
             const live = detectYoutubeLive();
+            syncYoutubeSpeedMenu();
             const currentTime = ytPlayer?.getCurrentTime?.() || 0;
             const duration = ytPlayer?.getDuration?.() || 0;
 
@@ -706,27 +866,24 @@
             if (liveBadge) liveBadge.style.display = live ? 'inline-flex' : 'none';
 
             if (live) {
-                const hasDvrWindow = duration > 0;
-                const behind = hasDvrWindow ? Math.max(0, duration - currentTime) : 0;
-                const isBehindLive = hasDvrWindow && behind > 15;
+                const hasDvrWindow = hasYoutubeDvr();
+                const behind = (hasDvrWindow && currentTime > 0) ? Math.max(0, duration - currentTime) : 0;
+                const isBehindLive = hasDvrWindow && currentTime > 0 && behind > 35;
 
                 liveBadge?.classList.toggle('is-behind-live', isBehindLive);
                 progress?.classList.toggle('is-unseekable', !hasDvrWindow);
 
                 if (config.showProgressBar) {
                     if (durEl) durEl.style.display = 'none';
-                    if (curEl) {
-                        curEl.style.display = isBehindLive ? '' : 'none';
-                        if (isBehindLive) curEl.textContent = `-${formatTime(behind)}`;
-                    }
+                    if (curEl) curEl.style.display = 'none';
                     if (!isScrubbing && progressBar?.style) {
                         progressBar.style.width = hasDvrWindow ? `${Math.min(100, currentTime / duration * 100)}%` : '100%';
                     }
                     if (bufferBar?.style) {
                         if (hasDvrWindow && typeof ytPlayer?.getVideoLoadedFraction === 'function') {
                             bufferBar.style.width = `${ytPlayer.getVideoLoadedFraction() * 100}%`;
-                        } else if (!hasDvrWindow) {
-                            bufferBar.style.width = '100%';
+                        } else {
+                            bufferBar.style.width = hasDvrWindow ? '0%' : '100%';
                         }
                     }
                 }
@@ -754,22 +911,51 @@
             updateMuteIcon();
         };
         const hidePlayerControls = () => {
-            if (ytPlayer?.getPlayerState?.() !== window.YT?.PlayerState?.PLAYING) return;
+            if (ytPlayer?.getPlayerState?.() !== window.YT?.PlayerState?.PLAYING || menuController?.isOpen()) return;
             playerContainer.classList.add('hide-controls');
         };
         const showPlayerControls = () => {
             clearTimeout(controlsTimeout);
             playerContainer.classList.remove('hide-controls');
-            if (ytPlayer?.getPlayerState?.() === window.YT?.PlayerState?.PLAYING) {
+            if (ytPlayer?.getPlayerState?.() === window.YT?.PlayerState?.PLAYING && !menuController?.isOpen()) {
                 controlsTimeout = setTimeout(hidePlayerControls, 3000);
             }
         };
+
+        menuController = createSettingsMenuController({
+            onSpeedChange: rate => {
+                if (isYoutubeLive) return;
+                ytPlayer?.setPlaybackRate?.(rate);
+            },
+            onCaptionChange: key => {
+                const mod = getCaptionModuleName() || 'captions';
+                if (key === 'off') {
+                    ytPlayer?.setOption?.(mod, 'track', {});
+                } else {
+                    const idx = youtubeCaptionTracks.findIndex((t, i) => getTrackKey(t, i) === key);
+                    const target = idx >= 0 ? youtubeCaptionTracks[idx] : null;
+                    if (target) {
+                        const trackParam = { languageCode: target.languageCode };
+                        if (target.kind) trackParam.kind = target.kind;
+                        ytPlayer?.setOption?.(mod, 'track', trackParam);
+                    }
+                }
+                setTimeout(syncYoutubeCaptionsMenu, 100);
+            },
+            onOpen: showPlayerControls,
+            onClose: showPlayerControls,
+        });
         const togglePlay = () => {
             const playerState = ytPlayer?.getPlayerState?.();
             if (playerState === window.YT?.PlayerState?.PLAYING) ytPlayer.pauseVideo();
             else ytPlayer?.playVideo?.();
         };
-        const seek = seconds => ytPlayer?.seekTo?.(Math.max(0, (ytPlayer.getCurrentTime?.() || 0) + seconds), true);
+        const seek = seconds => {
+            if (isYoutubeLive && !hasYoutubeDvr()) return;
+            const duration = ytPlayer?.getDuration?.() || 0;
+            const nextTime = Math.max(0, (ytPlayer.getCurrentTime?.() || 0) + seconds);
+            ytPlayer?.seekTo?.(duration > 0 ? Math.min(duration, nextTime) : nextTime, true);
+        };
         const toggleMute = () => {
             if (ytPlayer?.isMuted?.()) ytPlayer.unMute();
             else ytPlayer?.mute?.();
@@ -780,6 +966,7 @@
             else if (playerContainer.requestFullscreen) playerContainer.requestFullscreen();
         };
         const scrub = e => {
+            if (isYoutubeLive && !hasYoutubeDvr()) return;
             const rect = progress.getBoundingClientRect();
             const duration = ytPlayer?.getDuration?.() || 0;
             if (rect.width <= 0 || duration <= 0) return;
@@ -804,7 +991,7 @@
             document.addEventListener('pointerup', onScrubEnd);
         };
         const handleKeydown = e => {
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+            if (e.target.closest?.('.settings-menu') || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
             switch (e.key.toLowerCase()) {
                 case ' ': e.preventDefault(); togglePlay(); break;
                 case 'm': toggleMute(); break;
@@ -856,6 +1043,8 @@
                     onReady: () => {
                         bindEvents();
                         updateUI();
+                        syncYoutubeSpeedMenu();
+                        syncYoutubeCaptionsMenu();
                         progressUpdateInterval = setInterval(updateProgress, 250);
                     },
                     onStateChange: event => {
@@ -863,8 +1052,21 @@
                         playerContainer.classList.toggle('is-playing', isPlaying);
                         if (playIcon) playIcon.className = isPlaying ? 'fas fa-pause' : 'fas fa-play';
                         updateMuteIcon();
+                        if (isPlaying) {
+                            ensureYoutubeCaptionsModule();
+                            syncYoutubeSpeedMenu();
+                            syncYoutubeCaptionsMenu();
+                        }
                         if (isPlaying && isAutoplayInitial) { isAutoplayInitial = false; return; }
                         showPlayerControls();
+                    },
+                    onPlaybackRateChange: event => {
+                        if (config.showSpeedControl && !isYoutubeLive) {
+                            menuController?.syncSpeedValue(event.data);
+                        }
+                    },
+                    onApiChange: () => {
+                        syncYoutubeCaptionsMenu();
                     }
                 }
             });
