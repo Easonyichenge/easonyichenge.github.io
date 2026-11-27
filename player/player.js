@@ -88,6 +88,7 @@
             showFullscreen: has('fs'),
             subtitles,
             showSubtitles: !isYoutube && subtitles.length > 0,
+            showCaptions: isYoutube && has('cc'),
         };
     }
 
@@ -135,7 +136,7 @@
         const isEmbedded = (() => { try { return window.self !== window.top; } catch { return true; } })();
         const isYoutube = config.type === 'youtube';
         const hasStaticSettings = (!isYoutube && config.showSpeedControl) || config.showPip || config.showSubtitles || config.showQualityControl;
-        const hasAnySettings = hasStaticSettings || config.showAirplay || (isYoutube && config.showSpeedControl);
+        const hasAnySettings = hasStaticSettings || config.showAirplay || (isYoutube && (config.showSpeedControl || config.showCaptions));
         const controlsHidden = !config.showPlayPause && !config.showRewind && !config.showForward && !config.showProgressBar && !config.showVolume && !hasAnySettings && !config.showFullscreen;
 
         if (isEmbedded) player.classList.add('is-embedded');
@@ -796,7 +797,7 @@
             menuController.setSpeedOptions(rates, currentRate);
         };
         const syncYoutubeCaptionsMenu = () => {
-            if (!menuController || playerContainer.classList.contains('controls-completely-disabled')) return;
+            if (!config.showCaptions || !menuController || playerContainer.classList.contains('controls-completely-disabled')) return;
             const mod = getCaptionModuleName();
             if (!mod) return;
             const rawTracks = ytPlayer?.getOption?.(mod, 'tracklist');
@@ -814,7 +815,7 @@
             menuController.setCaptionOptions(formatted, activeKey);
         };
         const ensureYoutubeCaptionsModule = () => {
-            if (captionsModuleLoaded || !ytPlayer?.loadModule || playerContainer.classList.contains('controls-completely-disabled')) return;
+            if (!config.showCaptions || captionsModuleLoaded || !ytPlayer?.loadModule || playerContainer.classList.contains('controls-completely-disabled')) return;
             captionsModuleLoaded = true;
             try {
                 ytPlayer.loadModule('captions');

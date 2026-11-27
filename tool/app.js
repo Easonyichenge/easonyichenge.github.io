@@ -430,8 +430,8 @@
                 "autoplayCheckbox", "loopCheckbox", "showPlayPauseCheckbox", "showBigPlayButtonCheckbox",
                 "showRewindCheckbox", "showForwardCheckbox", "showProgressBarCheckbox", "showVolumeCheckbox",
                 "showSpeedControlCheckbox", "showPipCheckbox", "showAirplayCheckbox", "showFullscreenCheckbox",
-                "showQualityControlCheckbox", "speedOptionItem", "pipOptionItem", "airplayOptionItem",
-                "qualityOptionItem", "subtitlesSection", "subtitleEntriesContainer", "addSubtitleBtn"
+                "showQualityControlCheckbox", "showCaptionsCheckbox", "speedOptionItem", "pipOptionItem", "airplayOptionItem",
+                "qualityOptionItem", "captionsOptionItem", "subtitlesSection", "subtitleEntriesContainer", "addSubtitleBtn"
             ];
             this.dom = ids.reduce((acc, id) => {
                 acc[id] = document.getElementById(id);
@@ -519,6 +519,9 @@
             });
 
             this.dom.subtitlesSection.classList.toggle("disabled", isYoutube);
+            this.dom.captionsOptionItem.classList.toggle("disabled", !isYoutube);
+            this.dom.showCaptionsCheckbox.disabled = !isYoutube;
+            if (!isYoutube) this.dom.showCaptionsCheckbox.checked = false;
 
             if (!isYoutube) {
                 this.dom.qualityOptionItem.classList.toggle("disabled", !isHLS);
@@ -614,6 +617,7 @@
                 ['showVolume', 'vol'],
                 ['showSpeedControl', 'spd'],
                 ['showQualityControl', 'ql'],
+                ['showCaptions', 'cc'],
                 ['showPip', 'pip'],
                 ['showAirplay', 'air'],
                 ['showFullscreen', 'fs'],
@@ -664,12 +668,16 @@
             const checkboxes = [
                 "autoplay", "loop", "showPlayPause", "showBigPlayButton", "showRewind", "showForward",
                 "showProgressBar", "showVolume", "showSpeedControl", "showPip", "showAirplay",
-                "showFullscreen", "showQualityControl"
+                "showFullscreen", "showQualityControl", "showCaptions"
             ];
 
             checkboxes.forEach(key => {
                 const checkbox = this.dom[`${key}Checkbox`];
-                options[key] = isYoutube && ["showPip", "showAirplay", "showQualityControl"].includes(key) ? false : checkbox.checked;
+                if (key === "showCaptions") {
+                    options[key] = isYoutube ? checkbox.checked : false;
+                } else {
+                    options[key] = isYoutube && ["showPip", "showAirplay", "showQualityControl"].includes(key) ? false : checkbox.checked;
+                }
             });
 
             options.showSubtitles = isYoutube ? false : subtitles.length > 0;
@@ -705,7 +713,7 @@
             this.dom.resultContainer.classList.add("hidden");
         },
         _getTemplate(type, url, options, youtubeId = '') {
-            const { autoplay, loop, showPlayPause, showRewind, showForward, showProgressBar, showVolume, showSpeedControl, speedOptions, showPip, showAirplay, showFullscreen, showSubtitles, subtitles, showQualityControl, showBigPlayButton } = options;
+            const { autoplay, loop, showPlayPause, showRewind, showForward, showProgressBar, showVolume, showSpeedControl, speedOptions, showPip, showAirplay, showFullscreen, showSubtitles, subtitles, showQualityControl, showCaptions, showBigPlayButton } = options;
 
             const isYoutube = type === 'youtube';
             const videoId = isYoutube ? (youtubeId || this._getYouTubeId(url)) : '';
@@ -714,7 +722,7 @@
             const captionListHTML = showSubtitles ? subtitles.map(track => `<li role="none"><button type="button" class="menu-option" role="menuitemradio" aria-checked="false" data-lang="${escapeHTML(track.srclang)}"><i class="fas fa-check menu-check" aria-hidden="true"></i><span class="menu-option-label">${escapeHTML(track.label)}</span></button></li>`).join('\n') : '';
 
             const hasStaticSettings = (!isYoutube && showSpeedControl) || showPip || showSubtitles || showQualityControl;
-            const hasSettings = hasStaticSettings || showAirplay || (isYoutube && showSpeedControl);
+            const hasSettings = hasStaticSettings || showAirplay || (isYoutube && (showSpeedControl || showCaptions));
             const controlsHidden = !showPlayPause && !showRewind && !showForward && !showProgressBar && !showVolume && !hasSettings && !showFullscreen;
 
             const playerHTML = `
@@ -801,7 +809,7 @@
     </div>
 </div>`;
             const script = isYoutube
-                ? VideoTool_getYoutubeScript(videoId, autoplay, loop, showProgressBar, showSpeedControl)
+                ? VideoTool_getYoutubeScript(videoId, autoplay, loop, showProgressBar, showSpeedControl, showCaptions)
                 : VideoTool_getFileHlsScript(type, url, { hasStaticSettings, showAirplay, showQualityControl, showProgressBar });
 
             return `<!doctype html>
@@ -1046,10 +1054,11 @@
 <\/script>`;
     }
 
-    function VideoTool_getYoutubeScript(videoId, autoplay, loop, showProgressBar = false, showSpeedControl = false) {
+    function VideoTool_getYoutubeScript(videoId, autoplay, loop, showProgressBar = false, showSpeedControl = false, showCaptions = false) {
         const safeVideoId = serializeForInlineScript(videoId);
         const hasProgressBar = Boolean(showProgressBar);
         const hasSpeedControl = Boolean(showSpeedControl);
+        const hasCaptionsControl = Boolean(showCaptions);
         return `<script>
     const tag = document.createElement("script"); tag.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(tag);
     const playerContainer = document.getElementById("player"), ytIframe = document.getElementById("youtube-player"), playBtn = document.getElementById("play"), bigPlayBtn = document.getElementById("bigPlay"), rewindBtn = document.getElementById("rewindBtn"), forwardBtn = document.getElementById("forwardBtn"), liveBadge = document.getElementById("liveBadge"), muteBtn = document.getElementById("mute"), fsBtn = document.getElementById("fullscreen"), progress = document.getElementById("progress"), progressBar = document.getElementById("progressBar"), bufferBar = document.getElementById("bufferBar"), curEl = document.getElementById("current"), durEl = document.getElementById("duration"), playIcon = playBtn?.querySelector('i'), muteIcon = muteBtn?.querySelector('i'), fsIcon = fsBtn?.querySelector('i');
@@ -1134,7 +1143,7 @@
         menuController.setSpeedOptions(rates, currentRate);
     };
     const syncYoutubeCaptionsMenu = () => {
-        if (playerContainer.classList.contains('controls-completely-disabled')) return;
+        if (!${hasCaptionsControl} || playerContainer.classList.contains('controls-completely-disabled')) return;
         const mod = getCaptionModuleName(); if (!mod) return;
         const rawTracks = ytPlayer?.getOption?.(mod, 'tracklist'); if (!Array.isArray(rawTracks)) return;
         const activeKey = findTrackKey(rawTracks, ytPlayer?.getOption?.(mod, 'track'));
@@ -1144,7 +1153,7 @@
         menuController.setCaptionOptions(rawTracks.map((track, index) => ({ key: getTrackKey(track, index), label: track.displayName || track.name || track.languageName || track.languageCode || \`字幕 \${index + 1}\` })), activeKey);
     };
     const ensureYoutubeCaptionsModule = () => {
-        if (captionsModuleLoaded || !ytPlayer?.loadModule || playerContainer.classList.contains('controls-completely-disabled')) return;
+        if (!${hasCaptionsControl} || captionsModuleLoaded || !ytPlayer?.loadModule || playerContainer.classList.contains('controls-completely-disabled')) return;
         captionsModuleLoaded = true;
         try { ytPlayer.loadModule('captions'); } catch {}
         setTimeout(syncYoutubeCaptionsMenu, 250);
