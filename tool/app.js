@@ -1286,6 +1286,7 @@
             ecc: 'H',
             fgColor: '#000000',
             bgColor: '#ffffff',
+            transparentBg: false,
             useGradient: false,
             fgColor2: '#0071e3',
             gradientDir: 'dr',
@@ -1341,7 +1342,7 @@
         },
         cacheDOM() {
             const ids = [
-                'qrTool', 'qrInput', 'qrCanvas', 'qrFgColor', 'qrBgColor', 'qrResetColorsBtn',
+                'qrTool', 'qrInput', 'qrCanvas', 'qrFgColor', 'qrBgColor', 'qrBgColorField', 'qrTransparentBg', 'qrResetColorsBtn',
                 'qrUseGradient', 'qrGradientControls', 'qrFgColor2',
                 'qrUseEyeColor', 'qrEyeControls', 'qrEyeColor',
                 'qrTypeTextSection', 'qrTypeWifiSection', 'qrTypeTelSection', 'qrTypeEmailSection', 'qrTypeSmsSection',
@@ -1406,6 +1407,10 @@
                 } else if (name === 'qrEcc') {
                     this.state.ecc = value;
                     this.render();
+                } else if (id === 'qrTransparentBg') {
+                    this.state.transparentBg = checked;
+                    this.syncColorExtrasUI();
+                    this.render();
                 } else if (id === 'qrUseGradient') {
                     this.state.useGradient = checked;
                     this.syncColorExtrasUI();
@@ -1435,10 +1440,12 @@
             this.dom.qrResetColorsBtn.addEventListener('click', () => {
                 this.state.fgColor = this.DEFAULTS.fgColor;
                 this.state.bgColor = this.DEFAULTS.bgColor;
+                this.state.transparentBg = false;
                 this.state.useGradient = false;
                 this.state.useEyeColor = false;
                 this.dom.qrFgColor.value = this.DEFAULTS.fgColor;
                 this.dom.qrBgColor.value = this.DEFAULTS.bgColor;
+                this.dom.qrTransparentBg.checked = false;
                 this.dom.qrUseGradient.checked = false;
                 this.dom.qrUseEyeColor.checked = false;
                 this.syncColorExtrasUI();
@@ -1565,6 +1572,12 @@
             this.dom.qrVisualSection.classList.toggle('hidden', !isVisual);
         },
         syncColorExtrasUI() {
+            if (this.dom.qrBgColor) {
+                this.dom.qrBgColor.disabled = this.state.transparentBg;
+            }
+            if (this.dom.qrBgColorField) {
+                this.dom.qrBgColorField.classList.toggle('is-disabled', this.state.transparentBg);
+            }
             if (this.dom.qrGradientControls) {
                 this.dom.qrGradientControls.classList.toggle('hidden', !this.state.useGradient);
             }
@@ -1887,12 +1900,16 @@
                 ctx.fillStyle = fg;
                 ctx.beginPath();
                 ctx.roundRect(outer.x, outer.y, outer.w, outer.h, outer.r);
-                ctx.fill();
-
-                ctx.fillStyle = bg;
-                ctx.beginPath();
-                ctx.roundRect(hole.x, hole.y, hole.w, hole.h, hole.r);
-                ctx.fill();
+                if (!bg) {
+                    ctx.roundRect(hole.x, hole.y, hole.w, hole.h, hole.r);
+                    ctx.fill('evenodd');
+                } else {
+                    ctx.fill();
+                    ctx.fillStyle = bg;
+                    ctx.beginPath();
+                    ctx.roundRect(hole.x, hole.y, hole.w, hole.h, hole.r);
+                    ctx.fill();
+                }
 
                 ctx.fillStyle = eyeFill;
                 ctx.beginPath();
@@ -1903,8 +1920,14 @@
         appendLayeredRingsSvg(specs, fg, bg, fmt, eyeFill = fg) {
             let out = '';
             for (const { outer, hole, inner } of specs) {
-                out += `<path d="${this.svgRoundedRectPath(outer.x, outer.y, outer.w, outer.h, outer.r, fmt)}" fill="${fg}"/>`;
-                out += `<path d="${this.svgRoundedRectPath(hole.x, hole.y, hole.w, hole.h, hole.r, fmt)}" fill="${bg}"/>`;
+                const outerPath = this.svgRoundedRectPath(outer.x, outer.y, outer.w, outer.h, outer.r, fmt);
+                const holePath = this.svgRoundedRectPath(hole.x, hole.y, hole.w, hole.h, hole.r, fmt);
+                if (!bg) {
+                    out += `<path d="${outerPath}${holePath}" fill="${fg}" fill-rule="evenodd"/>`;
+                } else {
+                    out += `<path d="${outerPath}" fill="${fg}"/>`;
+                    out += `<path d="${holePath}" fill="${bg}"/>`;
+                }
                 out += `<path d="${this.svgRoundedRectPath(inner.x, inner.y, inner.w, inner.h, inner.r, fmt)}" fill="${eyeFill}"/>`;
             }
             return out;
@@ -2086,8 +2109,12 @@
             ctx.closePath();
             ctx.clip();
 
-            ctx.fillStyle = this.state.bgColor;
-            ctx.fillRect(0, 0, size, size);
+            const isTransparentBg = this.state.transparentBg;
+            const ringBg = isTransparentBg ? null : this.state.bgColor;
+            if (!isTransparentBg) {
+                ctx.fillStyle = this.state.bgColor;
+                ctx.fillRect(0, 0, size, size);
+            }
 
             let visualBgDataUrl = null;
             if (isVisual) {
@@ -2107,8 +2134,10 @@
                 bgTmp.width = size;
                 bgTmp.height = size;
                 const bCtx = bgTmp.getContext('2d');
-                bCtx.fillStyle = this.state.bgColor;
-                bCtx.fillRect(0, 0, size, size);
+                if (!isTransparentBg) {
+                    bCtx.fillStyle = this.state.bgColor;
+                    bCtx.fillRect(0, 0, size, size);
+                }
                 this.drawImageCover(bCtx, this.state.bgImg, marginPx, marginPx, qrAreaSize, visualOpts);
                 visualBgDataUrl = bgTmp.toDataURL('image/png');
             }
@@ -2126,22 +2155,24 @@
                 for (let r = 0; r < count; r++) {
                     for (let c = 0; c < count; c++) {
                         if (this.isVisualStruct(r, c, count) || !this.isVisualDotInsideContour(r, c, count, dotScale)) continue;
+                        const isDark = qr.isDark(r, c);
+                        if (!isDark && isTransparentBg) continue;
                         const x = marginPx + c * modSize;
                         const y = marginPx + r * modSize;
                         ctx.globalAlpha = darkAlpha;
-                        ctx.fillStyle = qr.isDark(r, c) ? fgFill : this.state.bgColor;
+                        ctx.fillStyle = isDark ? fgFill : this.state.bgColor;
                         this.drawCircleDot(ctx, x, y, modSize, dotScale);
                     }
                 }
                 ctx.restore();
 
                 ctx.globalAlpha = 1;
-                this.drawLayeredRingsCanvas(ctx, this.getFinderSpecs(count, marginPx, modSize), fgFill, this.state.bgColor, eyeFill);
-                this.drawLayeredRingsCanvas(ctx, this.getAlignmentSpecs(count, marginPx, modSize), fgFill, this.state.bgColor, fgFill);
+                this.drawLayeredRingsCanvas(ctx, this.getFinderSpecs(count, marginPx, modSize), fgFill, ringBg, eyeFill);
+                this.drawLayeredRingsCanvas(ctx, this.getAlignmentSpecs(count, marginPx, modSize), fgFill, ringBg, fgFill);
             } else {
                 const seamEps = Math.min(2, modSize * 0.15);
                 ctx.globalAlpha = 1;
-                this.drawLayeredRingsCanvas(ctx, this.getFinderSpecs(count, marginPx, modSize), fgFill, this.state.bgColor, eyeFill);
+                this.drawLayeredRingsCanvas(ctx, this.getFinderSpecs(count, marginPx, modSize), fgFill, ringBg, eyeFill);
                 this.fillLiquidBatchCanvas(ctx, this.collectLiquidModules(qr, count, marginPx, modSize, seamEps), fgFill, seamEps);
             }
 
@@ -2188,7 +2219,8 @@
             const fgColor2 = escapeHTML(this.state.fgColor2);
             const fgFill = this.state.useGradient ? 'url(#qrFgGrad)' : fgColor1;
             const eyeFill = this.state.useEyeColor ? escapeHTML(this.state.eyeColor) : fgFill;
-            const bg = escapeHTML(this.state.bgColor);
+            const isTransparentBg = this.state.transparentBg;
+            const bg = isTransparentBg ? null : escapeHTML(this.state.bgColor);
             const outerRadius = this.calcRoundedRadius(size, size).toFixed(2);
             const fmt = n => n.toFixed(2);
 
@@ -2209,9 +2241,11 @@
                 for (let r = 0; r < count; r++) {
                     for (let c = 0; c < count; c++) {
                         if (this.isVisualStruct(r, c, count) || !this.isVisualDotInsideContour(r, c, count, dotScale)) continue;
+                        const isDark = qr.isDark(r, c);
+                        if (!isDark && isTransparentBg) continue;
                         const x = marginPx + c * modSize;
                         const y = marginPx + r * modSize;
-                        appendCirclePath(qr.isDark(r, c) ? darkPaths : visualLightPaths, x, y, dotScale);
+                        appendCirclePath(isDark ? darkPaths : visualLightPaths, x, y, dotScale);
                     }
                 }
             } else {
@@ -2225,7 +2259,7 @@
                 visualClipDef = `<clipPath id="qrVisualAreaClip"><path d="${this.buildVisualBgSvgPath(marginPx, marginPx, count * modSize, modSize, fmt)}"/></clipPath>`;
                 const dotOpacity = (this.state.dotOpacity / 100).toFixed(2);
                 let dotLayers = '';
-                if (visualLightPaths.length) {
+                if (bg && visualLightPaths.length) {
                     dotLayers += `<path d="${visualLightPaths.join('')}" fill="${bg}" fill-opacity="${dotOpacity}"/>`;
                 }
                 if (darkPaths.length) {
@@ -2236,7 +2270,7 @@
                 }
             }
 
-            let inner = `<rect width="${size}" height="${size}" fill="${bg}"/>`;
+            let inner = bg ? `<rect width="${size}" height="${size}" fill="${bg}"/>` : '';
             if (isVisual && visualBgDataUrl) {
                 inner += `<image href="${escapeHTML(visualBgDataUrl)}" width="${size}" height="${size}"/>`;
             }

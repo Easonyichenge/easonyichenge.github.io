@@ -308,16 +308,20 @@
 
                         <div class="qr-setting-row">
                             <span class="option-key">配色</span>
-                            <div class="qr-color-row">
+                            <div class="qr-color-row qr-palette-row">
                                 <label class="color-field" for="qrFgColor">
                                     <input type="color" id="qrFgColor" value="#000000">
                                     <span>前景</span>
                                 </label>
-                                <label class="color-field" for="qrBgColor">
+                                <label class="color-field" for="qrBgColor" id="qrBgColorField">
                                     <input type="color" id="qrBgColor" value="#ffffff">
                                     <span>背景</span>
                                 </label>
-                                <button type="button" id="qrResetColorsBtn" class="button secondary qr-mini-btn">重設黑白</button>
+                                <label class="color-check-pill" for="qrTransparentBg">
+                                    <input type="checkbox" id="qrTransparentBg">
+                                    <span>透明</span>
+                                </label>
+                                <button type="button" id="qrResetColorsBtn" class="button secondary qr-mini-btn">重設</button>
                             </div>
                         </div>
 
