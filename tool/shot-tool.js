@@ -2576,6 +2576,7 @@
                         height,
                         bitrate,
                         framerate: fps,
+                        avc: { format: 'avc' },
                         hardwareAcceleration: 'prefer-hardware',
                     });
                     if (res.supported) return res.config;
@@ -2587,6 +2588,7 @@
                         height,
                         bitrate,
                         framerate: fps,
+                        avc: { format: 'avc' },
                     });
                     if (res.supported) return res.config;
                 } catch {}
@@ -3050,7 +3052,7 @@
 
         // ───────── Export Performance: MP4Box + VideoDecoder Sequential Demux (C) ─────────
         isIdentityRotationMatrix(matrix) {
-            if (!Array.isArray(matrix) || matrix.length < 4) return true;
+            if (!Array.isArray(matrix) || matrix.length < 5) return true;
             // Fixed-point 16.16 identity has a=65536 (1<<16), b=0, c=0, d=65536
             const a = matrix[0], b = matrix[1], c = matrix[3], d = matrix[4];
             if (Math.abs(b) > 100 || Math.abs(c) > 100) return false;
@@ -3244,39 +3246,39 @@
                 const audioBuffer = audioRes?.audioBuffer || null;
                 const audioConfig = audioRes?.audioConfig || null;
 
-                const muxerOpts = {
-                    target: new global.Mp4Muxer.ArrayBufferTarget(),
-                    video: { codec: 'avc', width, height },
-                    fastStart: 'in-memory',
-                };
-                if (audioBuffer && audioConfig) {
-                    muxerOpts.audio = {
-                        codec: 'aac',
-                        sampleRate: audioBuffer.sampleRate,
-                        numberOfChannels: audioBuffer.numberOfChannels,
+                const createMuxer = () => {
+                    const opts = {
+                        target: new global.Mp4Muxer.ArrayBufferTarget(),
+                        video: { codec: 'avc', width, height },
+                        fastStart: 'in-memory',
+                        firstTimestampBehavior: 'offset',
                     };
-                }
-                const muxer = new global.Mp4Muxer.Muxer(muxerOpts);
+                    if (audioBuffer && audioConfig) {
+                        opts.audio = {
+                            codec: 'aac',
+                            sampleRate: audioBuffer.sampleRate,
+                            numberOfChannels: audioBuffer.numberOfChannels,
+                        };
+                    }
+                    return new global.Mp4Muxer.Muxer(opts);
+                };
 
-                let encoderError = null;
-                videoEncoder = new global.VideoEncoder({
-                    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-                    error: e => { encoderError = e; },
-                });
-                videoEncoder.configure(videoConfig);
-
-                if (audioBuffer && audioConfig) {
-                    audioEncoder = new global.AudioEncoder({
-                        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
-                        error: e => { console.warn('AudioEncoder error:', e); },
-                    });
-                    audioEncoder.configure(audioConfig);
-                }
-
-                let usedFastDecoder = false;
+                const hasAudio = Boolean(audioBuffer && audioConfig);
                 const firstKeyIdx = demuxed?.samples?.length ? demuxed.samples.findIndex(s => s.is_sync) : -1;
-                if (demuxed && firstKeyIdx >= 0 && layerCache) {
-                    usedFastDecoder = true;
+                const canTryFast = Boolean(demuxed && firstKeyIdx >= 0 && layerCache);
+                let muxer = null;
+                let encoderError = null;
+                let usedFastDecoder = false;
+
+                if (canTryFast) {
+                    const fastMuxer = createMuxer();
+                    muxer = fastMuxer;
+                    videoEncoder = new global.VideoEncoder({
+                        output: (chunk, meta) => fastMuxer.addVideoChunk(chunk, meta),
+                        error: e => { encoderError = e; },
+                    });
+                    videoEncoder.configure(videoConfig);
+
                     const { decoderConfig, samples } = demuxed;
                     const totalFrames = samples.length - firstKeyIdx;
                     const keyEvery = Math.max(1, Math.round(fps * 2));
@@ -3285,63 +3287,92 @@
                     let baseTs = null;
                     let lastOutTs = -1;
 
-                    videoDecoder = new global.VideoDecoder({
-                        output: decodedFrame => {
-                            if (this._cancelWebCodecs || encoderError || decoderError) {
-                                decodedFrame.close();
-                                return;
-                            }
-                            try {
-                                renderFrame(decodedFrame);
-                                if (baseTs === null) baseTs = decodedFrame.timestamp;
-                                const rawOutTs = Math.max(0, decodedFrame.timestamp - baseTs);
-                                const outTs = rawOutTs <= lastOutTs ? lastOutTs + 1 : rawOutTs;
-                                lastOutTs = outTs;
-                                const outFrame = new global.VideoFrame(recCanvas, {
-                                    timestamp: outTs,
-                                    duration: decodedFrame.duration ?? Math.round(1_000_000 / fps),
-                                });
-                                videoEncoder.encode(outFrame, { keyFrame: encodedCount % keyEvery === 0 });
-                                outFrame.close();
-                                encodedCount += 1;
-                                const pct = Math.min(99, Math.round((encodedCount / totalFrames) * (audioEncoder ? 92 : 100)));
-                                updateProgress(pct, `極速匯出 MP4… ${pct}%（${encodedCount}/${totalFrames}）`);
-                            } catch (err) {
-                                decoderError = err;
-                            } finally {
-                                decodedFrame.close();
-                            }
-                        },
-                        error: e => { decoderError = e; },
-                    });
-                    videoDecoder.configure(decoderConfig);
-
-                    for (let i = firstKeyIdx; i < samples.length; i++) {
-                        if (this._cancelWebCodecs) break;
-                        if (encoderError || decoderError) throw (encoderError || decoderError);
-
-                        const s = samples[i];
-                        const ts = s.timescale > 0 ? Math.round((s.cts * 1_000_000) / s.timescale) : Math.round(((i - firstKeyIdx) / fps) * 1_000_000);
-                        const dur = s.timescale > 0 ? Math.round((s.duration * 1_000_000) / s.timescale) : Math.round(1_000_000 / fps);
-                        const chunk = new global.EncodedVideoChunk({
-                            type: s.is_sync ? 'key' : 'delta',
-                            timestamp: ts,
-                            duration: dur,
-                            data: s.data,
+                    try {
+                        videoDecoder = new global.VideoDecoder({
+                            output: decodedFrame => {
+                                if (this._cancelWebCodecs || encoderError || decoderError) {
+                                    decodedFrame.close();
+                                    return;
+                                }
+                                try {
+                                    renderFrame(decodedFrame);
+                                    if (baseTs === null) baseTs = decodedFrame.timestamp;
+                                    const rawOutTs = Math.max(0, decodedFrame.timestamp - baseTs);
+                                    const outTs = rawOutTs <= lastOutTs ? lastOutTs + 1 : rawOutTs;
+                                    lastOutTs = outTs;
+                                    const outFrame = new global.VideoFrame(recCanvas, {
+                                        timestamp: outTs,
+                                        duration: decodedFrame.duration ?? Math.round(1_000_000 / fps),
+                                    });
+                                    videoEncoder.encode(outFrame, { keyFrame: encodedCount % keyEvery === 0 });
+                                    outFrame.close();
+                                    encodedCount += 1;
+                                    const pct = Math.min(99, Math.round((encodedCount / totalFrames) * (hasAudio ? 92 : 100)));
+                                    updateProgress(pct, `極速匯出 MP4… ${pct}%（${encodedCount}/${totalFrames}）`);
+                                } catch (err) {
+                                    decoderError = err;
+                                } finally {
+                                    decodedFrame.close();
+                                }
+                            },
+                            error: e => { decoderError = e; },
                         });
-                        videoDecoder.decode(chunk);
+                        videoDecoder.configure(decoderConfig);
 
-                        // Optimization B: deeper queue (24 encode / 16 decode) keeps GPU busy
-                        while (!this._cancelWebCodecs && !encoderError && !decoderError && (videoDecoder.decodeQueueSize > 16 || videoEncoder.encodeQueueSize > 24)) {
-                            await new Promise(r => setTimeout(r, 1));
+                        for (let i = firstKeyIdx; i < samples.length; i++) {
+                            if (this._cancelWebCodecs) break;
+                            if (encoderError) throw encoderError;
+                            if (decoderError) throw decoderError;
+
+                            const s = samples[i];
+                            const ts = s.timescale > 0 ? Math.round((s.cts * 1_000_000) / s.timescale) : Math.round(((i - firstKeyIdx) / fps) * 1_000_000);
+                            const dur = s.timescale > 0 ? Math.round((s.duration * 1_000_000) / s.timescale) : Math.round(1_000_000 / fps);
+                            const chunk = new global.EncodedVideoChunk({
+                                type: s.is_sync ? 'key' : 'delta',
+                                timestamp: ts,
+                                duration: dur,
+                                data: s.data,
+                            });
+                            videoDecoder.decode(chunk);
+
+                            // Optimization B: deeper queue (24 encode / 16 decode) keeps GPU busy
+                            while (!this._cancelWebCodecs && !encoderError && !decoderError && (videoDecoder.decodeQueueSize > 16 || videoEncoder.encodeQueueSize > 24)) {
+                                await new Promise(r => setTimeout(r, 1));
+                            }
                         }
-                    }
 
-                    if (!this._cancelWebCodecs && !decoderError) {
-                        await videoDecoder.flush();
+                        if (!this._cancelWebCodecs && !decoderError && !encoderError) {
+                            await videoDecoder.flush();
+                        }
+                        if (encoderError) throw encoderError;
+                        if (decoderError) throw decoderError;
+                        if (!this._cancelWebCodecs && encodedCount === 0) {
+                            throw new Error('VideoDecoder produced 0 frames');
+                        }
+                        usedFastDecoder = true;
+                    } catch (fastErr) {
+                        // Only abort WebCodecs if the encoder itself failed; otherwise fall back to <video> seek loop within WebCodecs
+                        if (encoderError || this._cancelWebCodecs) throw (encoderError || fastErr);
+                        console.warn('VideoDecoder fast path failed, falling back to <video> seek loop:', fastErr);
+                        try { videoDecoder?.close(); } catch {}
+                        try { videoEncoder?.close(); } catch {}
+                        videoDecoder = null;
+                        videoEncoder = null;
+                        muxer = null;
+                        encoderError = null;
+                        updateProgress(0, '解碼相容模式，改用逐幀匯出 MP4…', true);
                     }
-                    if (decoderError) throw decoderError;
-                } else {
+                }
+
+                if (!usedFastDecoder && !this._cancelWebCodecs) {
+                    const seekMuxer = createMuxer();
+                    muxer = seekMuxer;
+                    videoEncoder = new global.VideoEncoder({
+                        output: (chunk, meta) => seekMuxer.addVideoChunk(chunk, meta),
+                        error: e => { encoderError = e; },
+                    });
+                    videoEncoder.configure(videoConfig);
+
                     // Fallback: cached WebCodecs seek loop (still benefits from Optimization A + B!)
                     const totalFrames = Math.max(1, Math.round(duration * fps));
                     const frameDurationUs = Math.round(1_000_000 / fps);
@@ -3362,16 +3393,23 @@
                         videoEncoder.encode(frame, { keyFrame: i % keyEvery === 0 });
                         frame.close();
 
-                        while (videoEncoder.encodeQueueSize > 24) {
+                        while (!this._cancelWebCodecs && !encoderError && videoEncoder.encodeQueueSize > 24) {
                             await new Promise(r => setTimeout(r, 1));
                         }
 
-                        const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * (audioEncoder ? 92 : 100)));
+                        const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * (hasAudio ? 92 : 100)));
                         updateProgress(pct, `WebCodecs 逐幀匯出 MP4… ${pct}%（${i + 1}/${totalFrames}）`);
                     }
                 }
 
-                if (!this._cancelWebCodecs && audioEncoder && audioBuffer) {
+                if (!this._cancelWebCodecs && hasAudio && muxer) {
+                    const audioMuxer = muxer;
+                    let audioError = null;
+                    audioEncoder = new global.AudioEncoder({
+                        output: (chunk, meta) => audioMuxer.addAudioChunk(chunk, meta),
+                        error: e => { audioError = e; console.warn('AudioEncoder error:', e); },
+                    });
+                    audioEncoder.configure(audioConfig);
                     updateProgress(95, '編碼音軌中… 95%', true);
                     const sr = audioBuffer.sampleRate;
                     const ch = audioBuffer.numberOfChannels;
@@ -3380,7 +3418,7 @@
                     const channelsData = [];
                     for (let c = 0; c < ch; c++) channelsData.push(audioBuffer.getChannelData(c));
                     for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
-                        if (this._cancelWebCodecs) break;
+                        if (this._cancelWebCodecs || audioError) break;
                         const frames = Math.min(chunkFrames, totalSamples - offset);
                         const planar = new Float32Array(frames * ch);
                         for (let c = 0; c < ch; c++) {
@@ -3396,13 +3434,25 @@
                         });
                         audioEncoder.encode(ad);
                         ad.close();
+                        while (!this._cancelWebCodecs && !audioError && audioEncoder.encodeQueueSize > 32) {
+                            await new Promise(r => setTimeout(r, 1));
+                        }
                     }
-                    await audioEncoder.flush();
+                    if (!this._cancelWebCodecs && !audioError) {
+                        try {
+                            await audioEncoder.flush();
+                        } catch (err) {
+                            console.warn('AudioEncoder flush error:', err);
+                        }
+                    }
                 }
 
-                await videoEncoder.flush();
+                if (!this._cancelWebCodecs && videoEncoder) {
+                    await videoEncoder.flush();
+                    if (encoderError) throw encoderError;
+                }
 
-                if (!this._cancelWebCodecs) {
+                if (!this._cancelWebCodecs && muxer) {
                     muxer.finalize();
                     const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
                     const url = URL.createObjectURL(blob);
@@ -3566,7 +3616,7 @@
                 }
             };
             video.loop = false;
-            video.currentTime = 0;
+            await this.seekVideoTo(video, 0);
             drawRecFrame();
             recorder.start(200);
             if (recAudioSrc) {
