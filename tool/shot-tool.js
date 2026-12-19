@@ -542,7 +542,12 @@
             const sy = y + bh * entry.sy;
             const sw = bw * entry.sw;
             const sh = bh * entry.sh;
-            const sr = Math.min(sw, sh) * (entry.r || 0);
+            const minScreen = Math.min(sw, sh);
+            const sr = Array.isArray(entry.r) ? entry.r.map(v => minScreen * v) : minScreen * (entry.r || 0);
+            const fx = entry.fx != null ? x + bw * entry.fx : sx;
+            const fy = entry.fy != null ? y + bh * entry.fy : sy;
+            const fw = entry.fw != null ? bw * entry.fw : sw;
+            const fh = entry.fh != null ? bh * entry.fh : sh;
 
             const shadow = this.getShadowSpec();
 
@@ -580,7 +585,7 @@
 
                 // 3. Official foreground mask (punch-hole camera, curved screen corners, hinge cutouts)
                 if (foreImg) {
-                    ctx.drawImage(foreImg, sx, sy, sw, sh);
+                    ctx.drawImage(foreImg, fx, fy, fw, fh);
                 }
                 ctx.restore();
                 return;
@@ -606,7 +611,7 @@
 
             ctx.drawImage(bezelImg, x, y, bw, bh);
             if (foreImg) {
-                ctx.drawImage(foreImg, sx, sy, sw, sh);
+                ctx.drawImage(foreImg, fx, fy, fw, fh);
             }
         },
 
@@ -2808,7 +2813,12 @@
                 const sy = y + bh * entry.sy;
                 const sw = bw * entry.sw;
                 const sh = bh * entry.sh;
-                const sr = Math.min(sw, sh) * (entry.r || 0);
+                const minScreen = Math.min(sw, sh);
+                const sr = Array.isArray(entry.r) ? entry.r.map(v => minScreen * v) : minScreen * (entry.r || 0);
+                const fx = entry.fx != null ? x + bw * entry.fx : sx;
+                const fy = entry.fy != null ? y + bh * entry.fy : sy;
+                const fw = entry.fw != null ? bw * entry.fw : sw;
+                const fh = entry.fh != null ? bh * entry.fh : sh;
 
                 if (entry.foreSrc && entry.cropW && entry.cropH) {
                     const minSide = Math.min(bw, bh);
@@ -2839,7 +2849,7 @@
                         fctx.beginPath();
                         fctx.roundRect(x, y, bw, bh, br);
                         fctx.clip();
-                        fctx.drawImage(foreImg, sx, sy, sw, sh);
+                        fctx.drawImage(foreImg, fx, fy, fw, fh);
                         fctx.restore();
                     }
                     slot = { mode: 'screen', clipX: x, clipY: y, clipW: bw, clipH: bh, clipR: br, sx, sy, sw, sh };
@@ -2854,6 +2864,9 @@
                         bctx.restore();
                     }
                     fctx.drawImage(bezelImg, x, y, bw, bh);
+                    if (foreImg) {
+                        fctx.drawImage(foreImg, fx, fy, fw, fh);
+                    }
                     slot = { mode: 'screen', clipX: sx, clipY: sy, clipW: sw, clipH: sh, clipR: sr, sx, sy, sw, sh };
                 }
             } else if (s.frameTab === 'custom' && s.customBezelId && this.customBezelImages.has(s.customBezelId)) {
