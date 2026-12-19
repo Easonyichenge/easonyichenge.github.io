@@ -6,7 +6,11 @@
     <title>工具</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="./style.css">
+    <link rel="stylesheet" href="./shot.css">
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js" defer></script>
+    <script src="./official-bezels-manifest.js" defer></script>
+    <script src="./shot-tool.js" defer></script>
     <script src="./app.js" defer></script>
 </head>
 <body>
@@ -22,6 +26,7 @@
                 <button class="tool-tab" role="tab" aria-selected="false" aria-controls="imageTool" data-tool="imageTool"><i class="fas fa-crop-simple" aria-hidden="true"></i><span>圖片圓角</span></button>
                 <button class="tool-tab" role="tab" aria-selected="false" aria-controls="videoTool" data-tool="videoTool"><i class="fas fa-play-circle" aria-hidden="true"></i><span>影片內嵌</span></button>
                 <button class="tool-tab" role="tab" aria-selected="false" aria-controls="qrTool" data-tool="qrTool"><i class="fas fa-qrcode" aria-hidden="true"></i><span>QR Code</span></button>
+                <button class="tool-tab" role="tab" aria-selected="false" aria-controls="shotTool" data-tool="shotTool"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i><span>截圖美化</span></button>
             </nav>
         </div>
 
@@ -46,6 +51,11 @@
                     <span class="tool-home-icon" aria-hidden="true"><i class="fas fa-qrcode"></i></span>
                     <span class="tool-home-title">QR Code</span>
                     <span class="tool-home-desc">圓弧與底圖 QR 碼，支援漸層、Wi-Fi 與 SVG</span>
+                </button>
+                <button type="button" class="tool-home-card card" data-tool="shotTool">
+                    <span class="tool-home-icon" aria-hidden="true"><i class="fas fa-wand-magic-sparkles"></i></span>
+                    <span class="tool-home-title">截圖美化</span>
+                    <span class="tool-home-desc">裝置外框、漸層背景、視窗頂欄與多格式匯出</span>
                 </button>
             </div>
         </section>
@@ -441,6 +451,466 @@
                         <a href="#" id="qrDownloadSvg" class="button secondary" download="qrcode.svg"><i class="fas fa-arrow-down" aria-hidden="true"></i><span>SVG</span></a>
                     </footer>
                 </section>
+            </div>
+        </div>
+
+        <!-- 截圖美化工具 -->
+        <div id="shotTool" class="tool-panel" role="tabpanel">
+            <div class="shot-layout">
+                <!-- 左側即時預覽舞台 -->
+                <section class="card shot-stage-card" aria-label="截圖預覽">
+                    <div class="shot-stage-toolbar">
+                        <div class="shot-toolbar-left">
+                            <input type="file" id="shotImageInput" class="shot-file-input" accept="image/*,video/*">
+                            <button type="button" id="shotUploadBtn" class="button shot-mini-btn"><i class="fas fa-photo-film" aria-hidden="true"></i><span>上傳</span></button>
+                            <button type="button" id="shotResetOffsetBtn" class="button secondary shot-mini-btn" title="重設對齊、縮放與偏移"><i class="fas fa-crosshairs" aria-hidden="true"></i><span>置中</span></button>
+                        </div>
+                        <div class="shot-toolbar-right">
+                            <span id="shotSizeBadge" class="shot-size-badge">0 × 0 px</span>
+                            <button type="button" id="shotResetAllBtn" class="button secondary shot-mini-btn" title="還原所有預設設定"><i class="fas fa-rotate-left" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+
+                    <div id="shotCanvasViewport" class="shot-canvas-viewport">
+                        <button type="button" id="shotEmptyState" class="shot-empty-state" aria-label="上傳圖片或影片">
+                            <span class="placeholder-badge" aria-hidden="true"><i class="fas fa-cloud-arrow-up"></i></span>
+                            <span class="shot-empty-title">貼上、點擊或拖曳圖片／影片至此</span>
+                            <span class="shot-empty-sub">支援 PNG / JPG / WebP / MP4 / MOV / WebM</span>
+                        </button>
+                        <canvas id="shotCanvas" aria-label="美化結果畫布"></canvas>
+                        <div class="shot-drop-hint"><i class="fas fa-cloud-arrow-up" aria-hidden="true"></i>&nbsp;放開以替換圖片或影片</div>
+                    </div>
+
+                    <div id="shotVideoBar" class="shot-video-bar hidden" aria-label="影片播放控制">
+                        <div class="shot-video-row">
+                            <button type="button" id="shotVideoPlayBtn" class="button secondary shot-video-icon-btn" aria-label="播放或暫停"><i class="fas fa-play" aria-hidden="true"></i></button>
+                            <input type="range" id="shotVideoSeek" class="shot-slider shot-video-seek" min="0" max="1000" value="0" aria-label="影片進度">
+                            <span id="shotVideoTime" class="shot-video-time">0:00 / 0:00</span>
+                            <button type="button" id="shotVideoMuteBtn" class="button secondary shot-video-icon-btn" title="靜音 / 開啟聲音" aria-label="靜音"><i class="fas fa-volume-xmark" aria-hidden="true"></i></button>
+                            <button type="button" id="shotVideoLoopBtn" class="button secondary shot-video-icon-btn active" title="循環播放" aria-label="循環播放"><i class="fas fa-repeat" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+
+                    <div id="shotRecordStatus" class="shot-record-status hidden" role="status" aria-live="polite">
+                        <span class="shot-rec-dot" aria-hidden="true"></span>
+                        <span id="shotRecordText">錄製影片中… 0%</span>
+                        <div class="shot-rec-track"><div id="shotRecordBar" class="shot-rec-bar"></div></div>
+                    </div>
+
+                    <div class="shot-export-bar">
+                        <div id="shotExportOptions" class="shot-export-options">
+                            <div id="shotExportFormat" class="shot-seg" role="group" aria-label="匯出格式">
+                                <button type="button" data-fmt="png">PNG</button>
+                                <button type="button" data-fmt="jpeg">JPG</button>
+                                <button type="button" data-fmt="webp">WebP</button>
+                            </div>
+                            <div id="shotExportScale" class="shot-seg" role="group" aria-label="匯出倍率">
+                                <button type="button" data-scale="1">1x</button>
+                                <button type="button" data-scale="2">2x</button>
+                                <button type="button" data-scale="3">3x</button>
+                            </div>
+                        </div>
+                        <div class="shot-export-actions">
+                            <button type="button" id="shotCopyBtn" class="button secondary shot-mini-btn"><i class="fas fa-copy" aria-hidden="true"></i><span>複製</span></button>
+                            <button type="button" id="shotDownloadBtn" class="button secondary shot-mini-btn"><i class="fas fa-image" aria-hidden="true"></i><span>下載</span></button>
+                            <button type="button" id="shotExportVideoBtn" class="button shot-mini-btn hidden"><i class="fas fa-film" aria-hidden="true"></i><span>匯出影片</span></button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 右側屬性檢視器 -->
+                <aside class="shot-inspector" aria-label="美化控制面板">
+                    <!-- 1. 外框樣式 / 裝置外框 / 自訂 PNG -->
+                    <details class="card shot-section" open>
+                        <summary>
+                            <span class="shot-summary-label"><i class="fas fa-mobile-screen-button" aria-hidden="true"></i><span>外框與裝置</span></span>
+                            <i class="fas fa-chevron-right shot-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <div class="shot-section-body">
+                            <div id="shotFrameTab" class="shot-seg full" role="group" aria-label="外框類型">
+                                <button type="button" data-tab="official">裝置外框</button>
+                                <button type="button" data-tab="window">視窗樣式</button>
+                                <button type="button" data-tab="custom">自訂</button>
+                            </div>
+
+                            <!-- 裝置外框（Apple 210 + Google 9 + Samsung 2，共 221 款本機外框） -->
+                            <div id="shotOfficialSub" class="shot-subpanel hidden">
+                                <div class="shot-two-col">
+                                    <div class="shot-field">
+                                        <label class="shot-label" for="shotOfficialBrand">品牌</label>
+                                        <select id="shotOfficialBrand" class="shot-select"></select>
+                                    </div>
+                                    <div class="shot-field">
+                                        <label class="shot-label" for="shotOfficialCat">類別</label>
+                                        <select id="shotOfficialCat" class="shot-select"></select>
+                                    </div>
+                                </div>
+                                <div class="shot-field">
+                                    <label class="shot-label" for="shotOfficialModel">機型</label>
+                                    <select id="shotOfficialModel" class="shot-select"></select>
+                                </div>
+                                <div class="shot-field">
+                                    <label class="shot-label" for="shotOfficialFinish">外觀 / 錶帶</label>
+                                    <select id="shotOfficialFinish" class="shot-select"></select>
+                                </div>
+                                <div id="shotOfficialVariantWrap" class="shot-field hidden">
+                                    <label class="shot-label" for="shotOfficialVariant">方向 / 狀態</label>
+                                    <select id="shotOfficialVariant" class="shot-select"></select>
+                                </div>
+                                <div id="shotOfficialMeta" class="shot-device-meta"></div>
+                                <div class="shot-field">
+                                    <span class="shot-label">截圖填滿模式</span>
+                                    <div id="shotOfficialFit" class="shot-seg full">
+                                        <button type="button" data-fit="cover">填滿裁切 (Cover)</button>
+                                        <button type="button" data-fit="contain">完整顯示 (Contain)</button>
+                                    </div>
+                                </div>
+                                <div id="shotOfficialScreenBgRow" class="shot-field-row hidden">
+                                    <span class="shot-label">留白背景色</span>
+                                    <input type="color" id="shotOfficialScreenBg" class="shot-color-picker">
+                                </div>
+                                <div class="shot-sub-divider">
+                                    <div class="shot-field-row">
+                                        <span class="shot-label">螢幕內畫面微調</span>
+                                        <button type="button" id="shotMediaResetBtn" class="button secondary shot-trim-btn">重設</button>
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotMediaZoom">螢幕縮放</label><span id="shotMediaZoomVal" class="shot-value">100%</span></div>
+                                        <input type="range" id="shotMediaZoom" class="shot-slider" min="90" max="160" value="100">
+                                    </div>
+                                    <div class="shot-two-col">
+                                        <div class="shot-field">
+                                            <div class="shot-field-row"><label class="shot-label" for="shotMediaPanX">水平 X</label><span id="shotMediaPanXVal" class="shot-value">0%</span></div>
+                                            <input type="range" id="shotMediaPanX" class="shot-slider" min="-50" max="50" value="0">
+                                        </div>
+                                        <div class="shot-field">
+                                            <div class="shot-field-row"><label class="shot-label" for="shotMediaPanY">垂直 Y</label><span id="shotMediaPanYVal" class="shot-value">0%</span></div>
+                                            <input type="range" id="shotMediaPanY" class="shot-slider" min="-50" max="50" value="0">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 視窗樣式 -->
+                            <div id="shotWindowSub" class="shot-subpanel">
+                                <div class="shot-field">
+                                    <span class="shot-label">頂欄與材質</span>
+                                    <div id="shotWindowStyle" class="shot-seg full">
+                                        <button type="button" data-style="none">無框</button>
+                                        <button type="button" data-style="macos">macOS</button>
+                                        <button type="button" data-style="glass">毛玻璃</button>
+                                    </div>
+                                </div>
+                                <div class="shot-field">
+                                    <span class="shot-label">外觀主題</span>
+                                    <div id="shotWindowTheme" class="shot-seg full">
+                                        <button type="button" data-theme="light">淺色</button>
+                                        <button type="button" data-theme="dark">深色</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 自訂官方 PNG 外框 -->
+                            <div id="shotCustomSub" class="shot-subpanel hidden">
+                                <div class="shot-field-row">
+                                    <input type="file" id="shotCustomBezelInput" class="shot-file-input" accept="image/png">
+                                    <label for="shotCustomBezelInput" class="button shot-mini-btn" style="flex:1;justify-content:center;"><i class="fas fa-upload" aria-hidden="true"></i><span>匯入官方 PNG 外框</span></label>
+                                </div>
+                                <div id="shotCustomBezelList" class="shot-bezel-list"></div>
+                                <div id="shotCustomScreenControls" class="shot-subpanel hidden">
+                                    <div class="shot-field-row">
+                                        <span class="shot-label">螢幕裁切區域微調</span>
+                                        <button type="button" id="shotCustomDetectBtn" class="button secondary shot-mini-btn">重新偵測</button>
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotCustomScreenX">左邊界 X</label><span id="shotCustomScreenXVal" class="shot-value">5%</span></div>
+                                        <input type="range" id="shotCustomScreenX" class="shot-slider" min="0" max="450" value="50">
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotCustomScreenY">上邊界 Y</label><span id="shotCustomScreenYVal" class="shot-value">4%</span></div>
+                                        <input type="range" id="shotCustomScreenY" class="shot-slider" min="0" max="450" value="40">
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotCustomScreenW">寬度 W</label><span id="shotCustomScreenWVal" class="shot-value">90%</span></div>
+                                        <input type="range" id="shotCustomScreenW" class="shot-slider" min="100" max="1000" value="900">
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotCustomScreenH">高度 H</label><span id="shotCustomScreenHVal" class="shot-value">92%</span></div>
+                                        <input type="range" id="shotCustomScreenH" class="shot-slider" min="100" max="1000" value="920">
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotCustomScreenR">螢幕圓角</label><span id="shotCustomScreenRVal" class="shot-value">8%</span></div>
+                                        <input type="range" id="shotCustomScreenR" class="shot-slider" min="0" max="300" value="80">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- 3. 背景樣式 -->
+                    <details class="card shot-section" open>
+                        <summary>
+                            <span class="shot-summary-label"><i class="fas fa-fill-drip" aria-hidden="true"></i><span>背景與質感</span></span>
+                            <i class="fas fa-chevron-right shot-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <div class="shot-section-body">
+                            <div id="shotBgType" class="shot-seg full">
+                                <button type="button" data-bg="gradient">漸層</button>
+                                <button type="button" data-bg="solid">純色</button>
+                                <button type="button" data-bg="customGradient">自訂</button>
+                                <button type="button" data-bg="image">圖片</button>
+                                <button type="button" data-bg="transparent">透明</button>
+                            </div>
+
+                            <div id="shotBgGradSub" class="shot-subpanel">
+                                <div id="shotBgGradGrid" class="shot-swatch-grid"></div>
+                            </div>
+
+                            <div id="shotBgSolidSub" class="shot-subpanel hidden">
+                                <div id="shotBgSolidGrid" class="shot-swatch-grid"></div>
+                                <div class="shot-color-inline">
+                                    <input type="color" id="shotBgSolidPicker" class="shot-color-picker">
+                                    <input type="text" id="shotBgSolidHex" class="shot-text-input" maxlength="7" placeholder="#1d1d1f">
+                                </div>
+                            </div>
+
+                            <div id="shotBgCustomGradSub" class="shot-subpanel hidden">
+                                <div class="shot-field-row">
+                                    <span class="shot-label">漸層色票</span>
+                                    <div class="shot-color-inline">
+                                        <input type="color" id="shotBgGradC1" class="shot-color-picker" aria-label="顏色 1">
+                                        <input type="color" id="shotBgGradC2" class="shot-color-picker" aria-label="顏色 2">
+                                        <span id="shotBgGradC3Wrap" class="hidden"><input type="color" id="shotBgGradC3" class="shot-color-picker" aria-label="顏色 3"></span>
+                                    </div>
+                                </div>
+                                <div class="shot-toggle-row">
+                                    <label class="shot-label" for="shotBgGradUse3">啟用第三個色點</label>
+                                    <label class="switch"><input type="checkbox" id="shotBgGradUse3"><span class="slider"></span></label>
+                                </div>
+                                <div class="shot-field">
+                                    <div class="shot-field-row"><label class="shot-label" for="shotBgGradAngle">漸層角度</label><span id="shotBgGradAngleVal" class="shot-value">135°</span></div>
+                                    <input type="range" id="shotBgGradAngle" class="shot-slider" min="0" max="360" value="135">
+                                </div>
+                            </div>
+
+                            <div id="shotBgImageSub" class="shot-subpanel hidden">
+                                <div class="shot-field-row">
+                                    <input type="file" id="shotBgImageInput" class="shot-file-input" accept="image/*">
+                                    <label for="shotBgImageInput" class="button secondary shot-mini-btn" style="flex:1;justify-content:center;"><i class="fas fa-photo-film" aria-hidden="true"></i><span>上傳背景圖片</span></label>
+                                    <button type="button" id="shotBgImageClear" class="button secondary shot-mini-btn" style="display:none;">清除</button>
+                                </div>
+                                <div class="shot-field">
+                                    <div class="shot-field-row"><label class="shot-label" for="shotBgImageBlur">背景模糊</label><span id="shotBgImageBlurVal" class="shot-value">18px</span></div>
+                                    <input type="range" id="shotBgImageBlur" class="shot-slider" min="0" max="60" value="18">
+                                </div>
+                            </div>
+
+                            <div class="shot-field">
+                                <div class="shot-field-row"><label class="shot-label" for="shotNoise">顆粒噪點 (Noise)</label><span id="shotNoiseVal" class="shot-value">10%</span></div>
+                                <input type="range" id="shotNoise" class="shot-slider" min="0" max="100" value="10">
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- 4. 畫布與版面 -->
+                    <details class="card shot-section" open>
+                        <summary>
+                            <span class="shot-summary-label"><i class="fas fa-sliders" aria-hidden="true"></i><span>畫布與版面</span></span>
+                            <i class="fas fa-chevron-right shot-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <div class="shot-section-body">
+                            <div class="shot-field">
+                                <span class="shot-label">畫布比例</span>
+                                <div id="shotRatioGrid" class="shot-ratio-grid"></div>
+                            </div>
+                            <div id="shotCustomRatioRow" class="shot-two-col hidden">
+                                <div class="shot-field">
+                                    <label class="shot-label" for="shotCustomW">寬度 (px)</label>
+                                    <input type="number" id="shotCustomW" class="shot-num-input" min="400" max="4096" value="1600">
+                                </div>
+                                <div class="shot-field">
+                                    <label class="shot-label" for="shotCustomH">高度 (px)</label>
+                                    <input type="number" id="shotCustomH" class="shot-num-input" min="400" max="4096" value="1000">
+                                </div>
+                            </div>
+                            <div class="shot-field">
+                                <div class="shot-field-row"><label class="shot-label" for="shotPadding">外圍留白 (Padding)</label><span id="shotPaddingVal" class="shot-value">72px</span></div>
+                                <input type="range" id="shotPadding" class="shot-slider" min="0" max="200" value="72">
+                            </div>
+                            <div id="shotRadiusRow" class="shot-field">
+                                <div class="shot-field-row"><label class="shot-label" for="shotRadius">外框圓角</label><span id="shotRadiusVal" class="shot-value">18px</span></div>
+                                <input type="range" id="shotRadius" class="shot-slider" min="0" max="56" value="18">
+                            </div>
+                            <div class="shot-field">
+                                <div class="shot-field-row">
+                                    <span class="shot-label">陰影 (Shadow)</span>
+                                    <button type="button" id="shotShadowTweakBtn" class="shot-icon-mini-btn" title="進階微調" aria-label="進階微調" aria-expanded="false">
+                                        <i class="fas fa-sliders" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                                <div id="shotShadowStyleGrid" class="shot-shadow-grid" role="group" aria-label="陰影樣式">
+                                    <button type="button" class="shot-shadow-card" data-shadow="none">
+                                        <span class="shot-shadow-thumb is-none"><span class="shot-shadow-box"></span></span>
+                                        <span class="shot-shadow-name">無</span>
+                                    </button>
+                                    <button type="button" class="shot-shadow-card" data-shadow="spread">
+                                        <span class="shot-shadow-thumb is-spread"><span class="shot-shadow-box"></span></span>
+                                        <span class="shot-shadow-name">擴散</span>
+                                    </button>
+                                    <button type="button" class="shot-shadow-card" data-shadow="hug">
+                                        <span class="shot-shadow-thumb is-hug"><span class="shot-shadow-box"></span></span>
+                                        <span class="shot-shadow-name">貼合</span>
+                                    </button>
+                                </div>
+                                <div id="shotShadowOpacityRow" class="shot-field" style="margin-top:0.35rem;">
+                                    <div class="shot-field-row"><label class="shot-label" for="shotShadow">不透明度</label><span id="shotShadowVal" class="shot-value">45%</span></div>
+                                    <input type="range" id="shotShadow" class="shot-slider" min="0" max="100" value="45">
+                                </div>
+                                <div id="shotShadowTweakPanel" class="shot-shadow-tweak hidden">
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotShadowBlur">擴散模糊</label><span id="shotShadowBlurVal" class="shot-value">64px</span></div>
+                                        <input type="range" id="shotShadowBlur" class="shot-slider" min="0" max="140" value="64">
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotShadowOffsetY">垂直偏移</label><span id="shotShadowOffsetYVal" class="shot-value">26px</span></div>
+                                        <input type="range" id="shotShadowOffsetY" class="shot-slider" min="-30" max="80" value="26">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="shotInsetRow" class="shot-field">
+                                <div class="shot-field-row"><label class="shot-label" for="shotInset">內嵌邊框 (Inset)</label><span id="shotInsetVal" class="shot-value">0px</span></div>
+                                <input type="range" id="shotInset" class="shot-slider" min="0" max="64" value="0">
+                            </div>
+                            <div id="shotInsetColorRow" class="shot-field-row hidden">
+                                <span class="shot-label">內嵌邊框顏色</span>
+                                <input type="color" id="shotInsetColor" class="shot-color-picker" aria-label="內嵌邊框顏色">
+                            </div>
+                            <div class="shot-align-wrap">
+                                <div class="shot-field" style="flex:1;">
+                                    <div class="shot-field-row"><label class="shot-label" for="shotScale">主體縮放</label><span id="shotScaleVal" class="shot-value">100%</span></div>
+                                    <input type="range" id="shotScale" class="shot-slider" min="40" max="160" value="100">
+                                </div>
+                                <div class="shot-field">
+                                    <span class="shot-label">對齊</span>
+                                    <div id="shotAlignGrid" class="shot-align-grid" role="group" aria-label="九宮格對齊"></div>
+                                </div>
+                            </div>
+                            <div class="shot-sub-divider">
+                                <div class="shot-field">
+                                    <span class="shot-label">3D 透視傾斜</span>
+                                    <div id="shotTiltPresets" class="shot-seg full">
+                                        <button type="button" data-tilt="0,0">平面</button>
+                                        <button type="button" data-tilt="-14,6">左傾</button>
+                                        <button type="button" data-tilt="14,6">右傾</button>
+                                        <button type="button" data-tilt="0,16">俯視</button>
+                                    </div>
+                                </div>
+                                <div class="shot-two-col">
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotTiltY">水平傾斜</label><span id="shotTiltYVal" class="shot-value">0°</span></div>
+                                        <input type="range" id="shotTiltY" class="shot-slider" min="-25" max="25" value="0">
+                                    </div>
+                                    <div class="shot-field">
+                                        <div class="shot-field-row"><label class="shot-label" for="shotTiltX">垂直傾斜</label><span id="shotTiltXVal" class="shot-value">0°</span></div>
+                                        <input type="range" id="shotTiltX" class="shot-slider" min="-25" max="25" value="0">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- 5. 標註與模糊（敏感資訊馬賽克 / 重點框 / 箭頭） -->
+                    <details class="card shot-section">
+                        <summary>
+                            <span class="shot-summary-label"><i class="fas fa-highlighter" aria-hidden="true"></i><span>標註與模糊</span></span>
+                            <i class="fas fa-chevron-right shot-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <div class="shot-section-body">
+                            <div class="shot-field">
+                                <span class="shot-label">畫布互動工具</span>
+                                <div id="shotAnnotTool" class="shot-seg full">
+                                    <button type="button" data-atool="pan">移動</button>
+                                    <button type="button" data-atool="blur">馬賽克</button>
+                                    <button type="button" data-atool="rect">重點框</button>
+                                    <button type="button" data-atool="arrow">箭頭</button>
+                                </div>
+                            </div>
+                            <div class="shot-field-row">
+                                <span class="shot-label">標註顏色</span>
+                                <div class="shot-color-inline">
+                                    <div id="shotAnnotSwatches" class="shot-mini-swatches"></div>
+                                    <input type="color" id="shotAnnotColor" class="shot-color-picker" aria-label="標註顏色">
+                                </div>
+                            </div>
+                            <div class="shot-field">
+                                <div class="shot-field-row"><label class="shot-label" for="shotAnnotBlurSize">馬賽克強度</label><span id="shotAnnotBlurSizeVal" class="shot-value">14px</span></div>
+                                <input type="range" id="shotAnnotBlurSize" class="shot-slider" min="6" max="32" value="14">
+                            </div>
+                            <div class="shot-field-row">
+                                <span id="shotAnnotCount" class="shot-label">尚無標註</span>
+                                <div class="shot-color-inline">
+                                    <button type="button" id="shotAnnotUndo" class="button secondary shot-trim-btn">復原</button>
+                                    <button type="button" id="shotAnnotClear" class="button secondary shot-trim-btn">清除</button>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- 5. 文字標題與浮水印 -->
+                    <details class="card shot-section">
+                        <summary>
+                            <span class="shot-summary-label"><i class="fas fa-font" aria-hidden="true"></i><span>文字與浮水印</span></span>
+                            <i class="fas fa-chevron-right shot-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <div class="shot-section-body">
+                            <div class="shot-toggle-row">
+                                <label class="shot-label" for="shotHeaderEnabled">上方主 / 副標題</label>
+                                <label class="switch"><input type="checkbox" id="shotHeaderEnabled"><span class="slider"></span></label>
+                            </div>
+                            <div id="shotHeaderSub" class="shot-subpanel hidden">
+                                <input type="text" id="shotHeaderTitle" class="shot-text-input" placeholder="主標題">
+                                <input type="text" id="shotHeaderSubtitle" class="shot-text-input" placeholder="副標題（選填）">
+                                <div class="shot-two-col">
+                                    <div id="shotHeaderAlign" class="shot-seg full">
+                                        <button type="button" data-halign="center">置中</button>
+                                        <button type="button" data-halign="left">靠左</button>
+                                    </div>
+                                    <div id="shotHeaderTheme" class="shot-seg full">
+                                        <button type="button" data-htheme="light">白字</button>
+                                        <button type="button" data-htheme="dark">黑字</button>
+                                        <button type="button" data-htheme="custom">自訂</button>
+                                    </div>
+                                </div>
+                                <div id="shotHeaderColorWrap" class="shot-field-row hidden">
+                                    <span class="shot-label">文字顏色</span>
+                                    <input type="color" id="shotHeaderColor" class="shot-color-picker">
+                                </div>
+                                <div class="shot-field">
+                                    <div class="shot-field-row"><label class="shot-label" for="shotHeaderSize">標題字級</label><span id="shotHeaderSizeVal" class="shot-value">36px</span></div>
+                                    <input type="range" id="shotHeaderSize" class="shot-slider" min="18" max="72" value="36">
+                                </div>
+                            </div>
+
+                            <div class="shot-toggle-row" style="padding-top:0.35rem;border-top:1px solid var(--separator-color);">
+                                <label class="shot-label" for="shotWatermarkEnabled">角落文字浮水印</label>
+                                <label class="switch"><input type="checkbox" id="shotWatermarkEnabled"><span class="slider"></span></label>
+                            </div>
+                            <div id="shotWatermarkSub" class="shot-subpanel hidden">
+                                <input type="text" id="shotWatermarkText" class="shot-text-input" placeholder="@username">
+                                <div id="shotWatermarkPos" class="shot-seg full">
+                                    <button type="button" data-wpos="tl">左上</button>
+                                    <button type="button" data-wpos="tr">右上</button>
+                                    <button type="button" data-wpos="bl">左下</button>
+                                    <button type="button" data-wpos="br">右下</button>
+                                </div>
+                                <div class="shot-field">
+                                    <div class="shot-field-row"><label class="shot-label" for="shotWatermarkOpacity">不透明度</label><span id="shotWatermarkOpacityVal" class="shot-value">55%</span></div>
+                                    <input type="range" id="shotWatermarkOpacity" class="shot-slider" min="10" max="100" value="55">
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                </aside>
             </div>
         </div>
     </main>

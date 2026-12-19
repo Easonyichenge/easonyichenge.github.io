@@ -54,6 +54,9 @@
             ImageTool.init(this.showNotification.bind(this));
             VideoTool.init(this.showNotification.bind(this));
             QrTool.init(this.showNotification.bind(this));
+            if (typeof window.ShotTool !== 'undefined') {
+                window.ShotTool.init(this.showNotification.bind(this));
+            }
         },
         bindGlobalEvents() {
             this.dom.homeCards.forEach(card => card.addEventListener('click', () => this.switchTool(card.dataset.tool)));
@@ -68,6 +71,7 @@
             this.state.activeTool = toolId;
             const isHome = !toolId;
             this.dom.mainContainer.classList.toggle('is-home', isHome);
+            this.dom.mainContainer.classList.toggle('is-shot', toolId === 'shotTool');
             this.dom.toolHome.classList.toggle('active', isHome);
             this.dom.toolNavRow.classList.toggle('hidden', isHome);
             this.dom.panels.forEach(panel => panel.classList.toggle('active', panel.id === toolId));
@@ -81,10 +85,19 @@
             const items = event.clipboardData?.items || [];
             const text = event.clipboardData?.getData('text/plain') || '';
             const isImagePasted = Array.from(items).some(item => item.kind === 'file' && item.type.startsWith('image/'));
+            const isVideoPasted = Array.from(items).some(item => item.kind === 'file' && item.type.startsWith('video/'));
 
+            if (isVideoPasted && this.state.activeTool === 'shotTool' && typeof window.ShotTool !== 'undefined') {
+                window.ShotTool.handlePagePaste(event);
+                return;
+            }
             if (isImagePasted) {
-                this.switchTool('imageTool');
-                ImageTool.handlePagePaste(event);
+                if (this.state.activeTool === 'shotTool' && typeof window.ShotTool !== 'undefined') {
+                    window.ShotTool.handlePagePaste(event);
+                } else {
+                    this.switchTool('imageTool');
+                    ImageTool.handlePagePaste(event);
+                }
                 return;
             }
 
