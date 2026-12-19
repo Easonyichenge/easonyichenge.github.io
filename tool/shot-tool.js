@@ -3119,6 +3119,14 @@
                         expectedCount = track.nb_samples;
                         mp4file.setExtractionOptions(track.id, null, { nbSamples: expectedCount });
                         mp4file.start();
+                        mp4file.flush();
+                        // If file delivers fewer samples than nb_samples, finish cleanly after a short grace tick
+                        setTimeout(() => {
+                            if (!settled) {
+                                clearTimeout(timer);
+                                finish(samples.length > 0 ? { track, decoderConfig, samples } : null);
+                            }
+                        }, 300);
                     } catch {
                         clearTimeout(timer);
                         finish(null);
@@ -3135,16 +3143,6 @@
                 try {
                     mp4file.appendBuffer(buf);
                     mp4file.flush();
-                    // If file had fewer samples delivered than nb_samples, finish cleanly after short tick
-                    setTimeout(() => {
-                        if (!settled && samples.length > 0 && decoderConfig) {
-                            clearTimeout(timer);
-                            finish({ track, decoderConfig, samples });
-                        } else if (!settled && !decoderConfig) {
-                            clearTimeout(timer);
-                            finish(null);
-                        }
-                    }, 300);
                 } catch {
                     clearTimeout(timer);
                     finish(null);
@@ -3263,14 +3261,16 @@
                 }
 
                 let usedFastDecoder = false;
-                if (demuxed && demuxed.samples.length > 0 && layerCache) {
+                const firstKeyIdx = demuxed?.samples?.length ? demuxed.samples.findIndex(s => s.is_sync) : -1;
+                if (demuxed && firstKeyIdx >= 0 && layerCache) {
                     usedFastDecoder = true;
                     const { decoderConfig, samples } = demuxed;
-                    const totalFrames = samples.length;
+                    const totalFrames = samples.length - firstKeyIdx;
                     const keyEvery = Math.max(1, Math.round(fps * 2));
                     let encodedCount = 0;
                     let decoderError = null;
                     let baseTs = null;
+                    let lastOutTs = -1;
 
                     videoDecoder = new global.VideoDecoder({
                         output: decodedFrame => {
@@ -3281,7 +3281,9 @@
                             try {
                                 renderFrame(decodedFrame);
                                 if (baseTs === null) baseTs = decodedFrame.timestamp;
-                                const outTs = Math.max(0, decodedFrame.timestamp - baseTs);
+                                const rawOutTs = Math.max(0, decodedFrame.timestamp - baseTs);
+                                const outTs = rawOutTs <= lastOutTs ? lastOutTs + 1 : rawOutTs;
+                                lastOutTs = outTs;
                                 const outFrame = new global.VideoFrame(recCanvas, {
                                     timestamp: outTs,
                                     duration: decodedFrame.duration ?? Math.round(1_000_000 / fps),
@@ -3301,13 +3303,13 @@
                     });
                     videoDecoder.configure(decoderConfig);
 
-                    for (let i = 0; i < totalFrames; i++) {
+                    for (let i = firstKeyIdx; i < samples.length; i++) {
                         if (this._cancelWebCodecs) break;
                         if (encoderError || decoderError) throw (encoderError || decoderError);
 
                         const s = samples[i];
-                        const ts = Math.round((s.cts * 1_000_000) / s.timescale);
-                        const dur = Math.round((s.duration * 1_000_000) / s.timescale);
+                        const ts = s.timescale > 0 ? Math.round((s.cts * 1_000_000) / s.timescale) : Math.round(((i - firstKeyIdx) / fps) * 1_000_000);
+                        const dur = s.timescale > 0 ? Math.round((s.duration * 1_000_000) / s.timescale) : Math.round(1_000_000 / fps);
                         const chunk = new global.EncodedVideoChunk({
                             type: s.is_sync ? 'key' : 'delta',
                             timestamp: ts,
