@@ -1172,8 +1172,8 @@
         getMediaSize(media) {
             if (!media) return { w: 1440, h: 920 };
             return {
-                w: media.videoWidth || media.naturalWidth || media.width || 1440,
-                h: media.videoHeight || media.naturalHeight || media.height || 920,
+                w: media.displayWidth || media.videoWidth || media.naturalWidth || media.width || 1440,
+                h: media.displayHeight || media.videoHeight || media.naturalHeight || media.height || 920,
             };
         },
 
@@ -2756,6 +2756,402 @@
             }
         },
 
+        // ───────── Export Performance: Static Layer Cache (A) ─────────
+        buildVideoLayerCache(logicalW, logicalH, width, height) {
+            const s = this.state;
+            // For 3D perspective tilt, fall back to full renderComposition per frame
+            if (s.tiltX !== 0 || s.tiltY !== 0) return null;
+            const scaleX = width / logicalW;
+            const scaleY = height / logicalH;
+            const hasAnnotations = this.annotations.length > 0;
+            const headerH = this.getHeaderHeight(logicalW);
+            const areaX = s.padding;
+            const areaY = s.padding + headerH;
+            const areaW = Math.max(80, logicalW - s.padding * 2);
+            const areaH = Math.max(80, logicalH - s.padding * 2 - headerH);
+            const scaleFactor = Math.max(0.2, s.scale / 100);
+            const shadow = this.getShadowSpec();
+
+            const makeCanvas = () => {
+                const c = document.createElement('canvas');
+                c.width = width;
+                c.height = height;
+                return c;
+            };
+            const bgCanvas = makeCanvas();
+            const bctx = bgCanvas.getContext('2d');
+            bctx.imageSmoothingEnabled = true;
+            bctx.imageSmoothingQuality = 'high';
+            bctx.scale(scaleX, scaleY);
+            this.drawBackground(bctx, logicalW, logicalH, false);
+
+            const fgCanvas = makeCanvas();
+            const fctx = fgCanvas.getContext('2d');
+            fctx.imageSmoothingEnabled = true;
+            fctx.imageSmoothingQuality = 'high';
+            fctx.scale(scaleX, scaleY);
+
+            let slot = null;
+
+            if (s.frameTab === 'official') {
+                const entry = this.getActiveOfficialEntry();
+                if (!entry) return null;
+                const { base: bezelImg, fore: foreImg } = this.ensureOfficialImageLoaded(entry);
+                const needsFore = Boolean(entry.foreSrc);
+                if (!bezelImg || (needsFore && !foreImg)) return null;
+                const fit = Math.min((areaW * scaleFactor) / entry.w, (areaH * scaleFactor) / entry.h);
+                const bw = entry.w * fit;
+                const bh = entry.h * fit;
+                const x = areaX + (areaW - bw) * s.alignX + s.offsetX;
+                const y = areaY + (areaH - bh) * s.alignY + s.offsetY;
+                const sx = x + bw * entry.sx;
+                const sy = y + bh * entry.sy;
+                const sw = bw * entry.sw;
+                const sh = bh * entry.sh;
+                const sr = Math.min(sw, sh) * (entry.r || 0);
+
+                if (entry.foreSrc && entry.cropW && entry.cropH) {
+                    const minSide = Math.min(bw, bh);
+                    const br = Array.isArray(entry.bodyRadii)
+                        ? entry.bodyRadii.map(v => minSide * v)
+                        : minSide * (entry.bodyR || 0.04);
+                    if (shadow) {
+                        bctx.save();
+                        bctx.shadowColor = shadow.color;
+                        bctx.shadowBlur = shadow.blur;
+                        bctx.shadowOffsetX = shadow.offsetX;
+                        bctx.shadowOffsetY = shadow.offsetY;
+                        bctx.fillStyle = '#0a0b0e';
+                        bctx.beginPath();
+                        bctx.roundRect(x, y, bw, bh, br);
+                        bctx.fill();
+                        bctx.restore();
+                    }
+                    bctx.save();
+                    bctx.beginPath();
+                    bctx.roundRect(x, y, bw, bh, br);
+                    bctx.clip();
+                    bctx.drawImage(bezelImg, entry.cropX, entry.cropY, entry.cropW, entry.cropH, x, y, bw, bh);
+                    bctx.restore();
+
+                    if (foreImg) {
+                        fctx.save();
+                        fctx.beginPath();
+                        fctx.roundRect(x, y, bw, bh, br);
+                        fctx.clip();
+                        fctx.drawImage(foreImg, sx, sy, sw, sh);
+                        fctx.restore();
+                    }
+                    slot = { mode: 'screen', clipX: x, clipY: y, clipW: bw, clipH: bh, clipR: br, sx, sy, sw, sh };
+                } else {
+                    if (shadow) {
+                        bctx.save();
+                        bctx.shadowColor = shadow.color;
+                        bctx.shadowBlur = shadow.blur;
+                        bctx.shadowOffsetX = shadow.offsetX;
+                        bctx.shadowOffsetY = shadow.offsetY;
+                        bctx.drawImage(bezelImg, x, y, bw, bh);
+                        bctx.restore();
+                    }
+                    fctx.drawImage(bezelImg, x, y, bw, bh);
+                    slot = { mode: 'screen', clipX: sx, clipY: sy, clipW: sw, clipH: sh, clipR: sr, sx, sy, sw, sh };
+                }
+            } else if (s.frameTab === 'custom' && s.customBezelId && this.customBezelImages.has(s.customBezelId)) {
+                const bezelImg = this.customBezelImages.get(s.customBezelId);
+                const fit = Math.min((areaW * scaleFactor) / bezelImg.naturalWidth, (areaH * scaleFactor) / bezelImg.naturalHeight);
+                const bw = bezelImg.naturalWidth * fit;
+                const bh = bezelImg.naturalHeight * fit;
+                const x = areaX + (areaW - bw) * s.alignX + s.offsetX;
+                const y = areaY + (areaH - bh) * s.alignY + s.offsetY;
+                const sx = x + bw * s.customScreenX;
+                const sy = y + bh * s.customScreenY;
+                const sw = bw * s.customScreenW;
+                const sh = bh * s.customScreenH;
+                const sr = Math.min(sw, sh) * s.customScreenR;
+
+                if (shadow) {
+                    bctx.save();
+                    bctx.shadowColor = shadow.color;
+                    bctx.shadowBlur = shadow.blur;
+                    bctx.shadowOffsetX = shadow.offsetX;
+                    bctx.shadowOffsetY = shadow.offsetY;
+                    bctx.drawImage(bezelImg, x, y, bw, bh);
+                    bctx.restore();
+                }
+                fctx.drawImage(bezelImg, x, y, bw, bh);
+                slot = { mode: 'screen', clipX: sx, clipY: sy, clipW: sw, clipH: sh, clipR: sr, sx, sy, sw, sh };
+            } else {
+                // Window style ('none' | 'macos' | 'glass')
+                const { w: imgW, h: imgH } = this.getMediaSize(this.sourceImage);
+                const isGlass = s.windowStyle === 'glass';
+                const chromeTop = s.windowStyle === 'macos' ? this.getWindowChromeHeight(areaW) : 0;
+                const glassPad = isGlass ? Math.max(12, Math.round(Math.min(22, areaW * 0.018))) : 0;
+                const innerW = imgW + s.inset * 2;
+                const innerH = imgH + s.inset * 2;
+                const baseFit = Math.min((areaW - glassPad * 2) / innerW, (areaH - chromeTop - glassPad * 2) / innerH);
+                const drawImgW = imgW * baseFit * scaleFactor;
+                const drawImgH = imgH * baseFit * scaleFactor;
+                const drawInset = s.inset * baseFit * scaleFactor;
+                const boxW = drawImgW + drawInset * 2 + glassPad * 2;
+                const boxH = drawImgH + drawInset * 2 + chromeTop + glassPad * 2;
+                const x = areaX + (areaW - boxW) * s.alignX + s.offsetX;
+                const y = areaY + (areaH - boxH) * s.alignY + s.offsetY;
+                const r = Math.min(s.radius, boxW / 2, boxH / 2);
+
+                if (shadow) {
+                    bctx.save();
+                    bctx.shadowColor = shadow.color;
+                    bctx.shadowBlur = shadow.blur;
+                    bctx.shadowOffsetX = shadow.offsetX;
+                    bctx.shadowOffsetY = shadow.offsetY;
+                    bctx.fillStyle = s.windowTheme === 'dark' ? '#1c1c1e' : '#ffffff';
+                    bctx.beginPath();
+                    bctx.roundRect(x, y, boxW, boxH, r);
+                    bctx.fill();
+                    bctx.restore();
+                }
+
+                bctx.save();
+                bctx.beginPath();
+                bctx.roundRect(x, y, boxW, boxH, r);
+                bctx.clip();
+                if (isGlass) {
+                    const isDark = s.windowTheme === 'dark';
+                    bctx.fillStyle = isDark ? 'rgba(22, 22, 26, 0.42)' : 'rgba(255, 255, 255, 0.34)';
+                    bctx.fillRect(x, y, boxW, boxH);
+                } else if (chromeTop > 0) {
+                    const isDark = s.windowTheme === 'dark';
+                    bctx.fillStyle = isDark ? '#202124' : '#f4f4f6';
+                    bctx.fillRect(x, y, boxW, chromeTop);
+                    bctx.fillStyle = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+                    bctx.fillRect(x, y + chromeTop - 1, boxW, 1);
+                    const dotR = Math.max(4.5, Math.min(7, chromeTop * 0.145));
+                    const dotY = y + chromeTop / 2;
+                    const dotStart = x + Math.max(16, chromeTop * 0.44);
+                    const dotGap = dotR * 3.1;
+                    ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => {
+                        bctx.beginPath();
+                        bctx.arc(dotStart + i * dotGap, dotY, dotR, 0, Math.PI * 2);
+                        bctx.fillStyle = c;
+                        bctx.fill();
+                    });
+                }
+                const contentX = x + glassPad;
+                const contentY = y + chromeTop + glassPad;
+                const contentW = boxW - glassPad * 2;
+                const contentH = boxH - chromeTop - glassPad * 2;
+                const innerR = isGlass ? Math.max(6, r - glassPad * 0.65) : 0;
+                if (drawInset > 0) {
+                    bctx.save();
+                    if (isGlass) {
+                        bctx.beginPath();
+                        bctx.roundRect(contentX, contentY, contentW, contentH, innerR);
+                        bctx.clip();
+                    }
+                    bctx.fillStyle = s.insetColor;
+                    bctx.fillRect(contentX, contentY, contentW, contentH);
+                    bctx.restore();
+                }
+                bctx.restore();
+
+                // Hairline specular stroke on fgCanvas
+                fctx.save();
+                fctx.beginPath();
+                fctx.roundRect(x + 0.75, y + 0.75, boxW - 1.5, boxH - 1.5, r);
+                if (isGlass) {
+                    fctx.lineWidth = 1.6;
+                    fctx.strokeStyle = s.windowTheme === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.68)';
+                } else {
+                    fctx.lineWidth = 1;
+                    fctx.strokeStyle = s.windowTheme === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)';
+                }
+                fctx.stroke();
+                fctx.restore();
+
+                slot = {
+                    mode: 'window',
+                    outerClip: { x, y, w: boxW, h: boxH, r },
+                    innerClip: isGlass ? { x: contentX, y: contentY, w: contentW, h: contentH, r: innerR } : null,
+                    dx: contentX + drawInset,
+                    dy: contentY + drawInset,
+                    dw: drawImgW,
+                    dh: drawImgH,
+                };
+            }
+
+            // Bake Header & Watermark onto fgCanvas when no annotations sit underneath them
+            let overlayCanvas = null;
+            const hasOverlay = headerH > 0 || (s.watermarkEnabled && s.watermarkText.trim());
+            if (hasOverlay) {
+                const targetCtx = hasAnnotations ? (() => {
+                    overlayCanvas = makeCanvas();
+                    const octx = overlayCanvas.getContext('2d');
+                    octx.scale(scaleX, scaleY);
+                    return octx;
+                })() : fctx;
+                if (headerH > 0) this.drawHeader(targetCtx, logicalW, headerH);
+                if (s.watermarkEnabled && s.watermarkText.trim()) this.drawWatermark(targetCtx, logicalW, logicalH);
+            }
+
+            return { bgCanvas, fgCanvas, overlayCanvas, slot, logicalW, logicalH, scaleX, scaleY, isTransparent: s.bgType === 'transparent', hasAnnotations };
+        },
+
+        drawCachedVideoFrame(recCanvas, mediaSource, cache) {
+            const ctx = recCanvas.getContext('2d');
+            if (cache.isTransparent) ctx.clearRect(0, 0, recCanvas.width, recCanvas.height);
+            ctx.drawImage(cache.bgCanvas, 0, 0);
+
+            const slot = cache.slot;
+            ctx.save();
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.scale(cache.scaleX, cache.scaleY);
+            if (slot.mode === 'screen') {
+                ctx.beginPath();
+                ctx.roundRect(slot.clipX, slot.clipY, slot.clipW, slot.clipH, slot.clipR);
+                ctx.clip();
+                this.drawScreenMedia(ctx, mediaSource, slot.sx, slot.sy, slot.sw, slot.sh, this.state.officialFit, this.state.officialScreenBg);
+            } else {
+                ctx.beginPath();
+                ctx.roundRect(slot.outerClip.x, slot.outerClip.y, slot.outerClip.w, slot.outerClip.h, slot.outerClip.r);
+                ctx.clip();
+                if (slot.innerClip) {
+                    ctx.beginPath();
+                    ctx.roundRect(slot.innerClip.x, slot.innerClip.y, slot.innerClip.w, slot.innerClip.h, slot.innerClip.r);
+                    ctx.clip();
+                }
+                ctx.drawImage(mediaSource, slot.dx, slot.dy, slot.dw, slot.dh);
+            }
+            ctx.restore();
+
+            ctx.drawImage(cache.fgCanvas, 0, 0);
+
+            if (cache.hasAnnotations) {
+                ctx.save();
+                ctx.scale(cache.scaleX, cache.scaleY);
+                this.drawAnnotations(ctx, cache.logicalW, cache.logicalH, cache.scaleX, cache.scaleY);
+                ctx.restore();
+                if (cache.overlayCanvas) ctx.drawImage(cache.overlayCanvas, 0, 0);
+            }
+        },
+
+        // ───────── Export Performance: MP4Box + VideoDecoder Sequential Demux (C) ─────────
+        isIdentityRotationMatrix(matrix) {
+            if (!Array.isArray(matrix) || matrix.length < 4) return true;
+            // Fixed-point 16.16 identity has a=65536 (1<<16), b=0, c=0, d=65536
+            const a = matrix[0], b = matrix[1], c = matrix[3], d = matrix[4];
+            if (Math.abs(b) > 100 || Math.abs(c) > 100) return false;
+            if (a < 0 || d < 0) return false;
+            return true;
+        },
+
+        extractMP4BoxDescription(mp4file, trackId) {
+            try {
+                const trak = mp4file.getTrackById(trackId);
+                const entries = trak?.mdia?.minf?.stbl?.stsd?.entries || [];
+                for (const entry of entries) {
+                    const box = entry.avcC || entry.hvcC || entry.vpcC || entry.av1C;
+                    if (box) {
+                        const stream = new global.MP4Box.DataStream(undefined, 0, global.MP4Box.DataStream.BIG_ENDIAN);
+                        box.write(stream);
+                        return new Uint8Array(stream.buffer.slice(8, stream.position));
+                    }
+                }
+            } catch {}
+            return null;
+        },
+
+        async demuxVideoWithMP4Box(file, expectedW, expectedH) {
+            if (!file || typeof global.MP4Box === 'undefined' || typeof global.VideoDecoder !== 'function') return null;
+            const buf = await file.arrayBuffer();
+            buf.fileStart = 0;
+
+            return new Promise(resolve => {
+                let settled = false;
+                const finish = res => { if (!settled) { settled = true; resolve(res); } };
+                const timer = setTimeout(() => finish(null), 5000);
+
+                let mp4file;
+                try {
+                    mp4file = global.MP4Box.createFile();
+                } catch {
+                    clearTimeout(timer);
+                    finish(null);
+                    return;
+                }
+
+                let track = null;
+                let decoderConfig = null;
+                const samples = [];
+                let expectedCount = 0;
+
+                mp4file.onError = () => { clearTimeout(timer); finish(null); };
+                mp4file.onReady = async info => {
+                    try {
+                        track = info.videoTracks?.[0];
+                        if (!track || !track.video || !track.nb_samples) {
+                            clearTimeout(timer);
+                            return finish(null);
+                        }
+                        if (!this.isIdentityRotationMatrix(track.matrix)) {
+                            // Rotated container metadata (e.g. portrait iPhone MOV): let <video> handle orientation accurately
+                            clearTimeout(timer);
+                            return finish(null);
+                        }
+                        const description = this.extractMP4BoxDescription(mp4file, track.id);
+                        const cfg = {
+                            codec: track.codec,
+                            codedWidth: track.video.width,
+                            codedHeight: track.video.height,
+                        };
+                        if (description) cfg.description = description;
+                        const sup = await global.VideoDecoder.isConfigSupported(cfg);
+                        if (!sup.supported) {
+                            clearTimeout(timer);
+                            return finish(null);
+                        }
+                        // Ensure coded dimensions match displayed orientation from <video>
+                        if (expectedW && expectedH && (Math.abs(track.video.width - expectedW) > 16 || Math.abs(track.video.height - expectedH) > 16)) {
+                            clearTimeout(timer);
+                            return finish(null);
+                        }
+                        decoderConfig = sup.config || cfg;
+                        expectedCount = track.nb_samples;
+                        mp4file.setExtractionOptions(track.id, null, { nbSamples: expectedCount });
+                        mp4file.start();
+                    } catch {
+                        clearTimeout(timer);
+                        finish(null);
+                    }
+                };
+                mp4file.onSamples = (_id, _user, batch) => {
+                    for (const s of batch) samples.push(s);
+                    if (samples.length >= expectedCount) {
+                        clearTimeout(timer);
+                        finish({ track, decoderConfig, samples });
+                    }
+                };
+
+                try {
+                    mp4file.appendBuffer(buf);
+                    mp4file.flush();
+                    // If file had fewer samples delivered than nb_samples, finish cleanly after short tick
+                    setTimeout(() => {
+                        if (!settled && samples.length > 0 && decoderConfig) {
+                            clearTimeout(timer);
+                            finish({ track, decoderConfig, samples });
+                        } else if (!settled && !decoderConfig) {
+                            clearTimeout(timer);
+                            finish(null);
+                        }
+                    }, 300);
+                } catch {
+                    clearTimeout(timer);
+                    finish(null);
+                }
+            });
+        },
+
         async exportVideoWebCodecs() {
             if (this.sourceType !== 'video' || !this.sourceImage) return;
             await this.ensureOfficialReady();
@@ -2772,20 +3168,6 @@
             if (!spec) throw new Error('No supported H.264 encoder config');
             const { recScale, width, height, videoConfig } = spec;
 
-            // Always preserve original video audio track even when preview is muted
-            let audioBuffer = null;
-            let audioConfig = null;
-            if (typeof global.AudioEncoder === 'function') {
-                const candidate = await this.decodeAudioTo48kStereo(this.sourceVideoFile);
-                if (candidate) {
-                    const ac = { codec: 'mp4a.40.2', sampleRate: candidate.sampleRate, numberOfChannels: candidate.numberOfChannels, bitrate: 192000 };
-                    try {
-                        const sup = await global.AudioEncoder.isConfigSupported(ac);
-                        if (sup.supported) { audioBuffer = candidate; audioConfig = ac; }
-                    } catch {}
-                }
-            }
-
             const wasPlaying = !video.paused;
             const origTime = video.currentTime;
             const origLoop = video.loop;
@@ -2801,14 +3183,55 @@
             d.exportVideoBtn.innerHTML = '<i class="fas fa-stop" aria-hidden="true"></i><span>取消匯出</span>';
             d.recordStatus.classList.remove('hidden');
             d.recordBar.style.width = '0%';
-            d.recordText.textContent = `WebCodecs 逐幀匯出 MP4… 0%`;
+            d.recordText.textContent = '準備極速匯出 MP4…';
+
+            // Kick off audio decode concurrently with demux & video encoding (always keeps original audio even when muted)
+            const audioPromise = (typeof global.AudioEncoder === 'function' && this.sourceVideoFile)
+                ? this.decodeAudioTo48kStereo(this.sourceVideoFile).then(async candidate => {
+                    if (!candidate) return null;
+                    const ac = { codec: 'mp4a.40.2', sampleRate: candidate.sampleRate, numberOfChannels: candidate.numberOfChannels, bitrate: 192000 };
+                    try {
+                        const sup = await global.AudioEncoder.isConfigSupported(ac);
+                        return sup.supported ? { audioBuffer: candidate, audioConfig: ac } : null;
+                    } catch {
+                        return null;
+                    }
+                }).catch(() => null)
+                : Promise.resolve(null);
 
             let videoEncoder = null;
             let audioEncoder = null;
+            let videoDecoder = null;
+            let lastUiUpdate = 0;
+            const updateProgress = (pct, label, force = false) => {
+                const now = performance.now();
+                if (!force && now - lastUiUpdate < 100) return;
+                lastUiUpdate = now;
+                d.recordBar.style.width = `${pct}%`;
+                d.recordText.textContent = label;
+            };
+
             try {
+                const tStart = performance.now();
                 const recCanvas = document.createElement('canvas');
                 recCanvas.width = width;
                 recCanvas.height = height;
+
+                // Optimization A: pre-render static background, noise, shadow, bezel/chrome once
+                const layerCache = this.buildVideoLayerCache(logical.w, logical.h, width, height);
+                const renderFrame = media => {
+                    if (layerCache) {
+                        this.drawCachedVideoFrame(recCanvas, media, layerCache);
+                    } else {
+                        this.renderComposition(recCanvas, logical.w, logical.h, recScale, false, true);
+                    }
+                };
+
+                // Optimization C: try MP4Box + VideoDecoder sequential decode (avoids slow seekVideoTo)
+                const demuxed = await this.demuxVideoWithMP4Box(this.sourceVideoFile, video.videoWidth, video.videoHeight);
+                const audioRes = await audioPromise;
+                const audioBuffer = audioRes?.audioBuffer || null;
+                const audioConfig = audioRes?.audioConfig || null;
 
                 const muxerOpts = {
                     target: new global.Mp4Muxer.ArrayBufferTarget(),
@@ -2839,37 +3262,102 @@
                     audioEncoder.configure(audioConfig);
                 }
 
-                const totalFrames = Math.max(1, Math.round(duration * fps));
-                const frameDurationUs = Math.round(1_000_000 / fps);
-                const tStart = performance.now();
+                let usedFastDecoder = false;
+                if (demuxed && demuxed.samples.length > 0 && layerCache) {
+                    usedFastDecoder = true;
+                    const { decoderConfig, samples } = demuxed;
+                    const totalFrames = samples.length;
+                    const keyEvery = Math.max(1, Math.round(fps * 2));
+                    let encodedCount = 0;
+                    let decoderError = null;
+                    let baseTs = null;
 
-                for (let i = 0; i < totalFrames; i++) {
-                    if (this._cancelWebCodecs) break;
-                    if (encoderError) throw encoderError;
-
-                    const t = i / fps;
-                    await this.seekVideoTo(video, t);
-                    this.renderComposition(recCanvas, logical.w, logical.h, recScale, false, true);
-
-                    const frame = new global.VideoFrame(recCanvas, {
-                        timestamp: Math.round(t * 1_000_000),
-                        duration: frameDurationUs,
+                    videoDecoder = new global.VideoDecoder({
+                        output: decodedFrame => {
+                            if (this._cancelWebCodecs || encoderError || decoderError) {
+                                decodedFrame.close();
+                                return;
+                            }
+                            try {
+                                renderFrame(decodedFrame);
+                                if (baseTs === null) baseTs = decodedFrame.timestamp;
+                                const outTs = Math.max(0, decodedFrame.timestamp - baseTs);
+                                const outFrame = new global.VideoFrame(recCanvas, {
+                                    timestamp: outTs,
+                                    duration: decodedFrame.duration ?? Math.round(1_000_000 / fps),
+                                });
+                                videoEncoder.encode(outFrame, { keyFrame: encodedCount % keyEvery === 0 });
+                                outFrame.close();
+                                encodedCount += 1;
+                                const pct = Math.min(99, Math.round((encodedCount / totalFrames) * (audioEncoder ? 92 : 100)));
+                                updateProgress(pct, `極速匯出 MP4… ${pct}%（${encodedCount}/${totalFrames}）`);
+                            } catch (err) {
+                                decoderError = err;
+                            } finally {
+                                decodedFrame.close();
+                            }
+                        },
+                        error: e => { decoderError = e; },
                     });
-                    videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
-                    frame.close();
+                    videoDecoder.configure(decoderConfig);
 
-                    while (videoEncoder.encodeQueueSize > 8) {
-                        await new Promise(r => setTimeout(r, 4));
+                    for (let i = 0; i < totalFrames; i++) {
+                        if (this._cancelWebCodecs) break;
+                        if (encoderError || decoderError) throw (encoderError || decoderError);
+
+                        const s = samples[i];
+                        const ts = Math.round((s.cts * 1_000_000) / s.timescale);
+                        const dur = Math.round((s.duration * 1_000_000) / s.timescale);
+                        const chunk = new global.EncodedVideoChunk({
+                            type: s.is_sync ? 'key' : 'delta',
+                            timestamp: ts,
+                            duration: dur,
+                            data: s.data,
+                        });
+                        videoDecoder.decode(chunk);
+
+                        // Optimization B: deeper queue (24 encode / 16 decode) keeps GPU busy
+                        while (!this._cancelWebCodecs && !encoderError && !decoderError && (videoDecoder.decodeQueueSize > 16 || videoEncoder.encodeQueueSize > 24)) {
+                            await new Promise(r => setTimeout(r, 1));
+                        }
                     }
 
-                    const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * (audioEncoder ? 90 : 100)));
-                    d.recordBar.style.width = `${pct}%`;
-                    d.recordText.textContent = `WebCodecs 逐幀匯出 MP4… ${pct}%（${i + 1}/${totalFrames}）`;
+                    if (!this._cancelWebCodecs && !decoderError) {
+                        await videoDecoder.flush();
+                    }
+                    if (decoderError) throw decoderError;
+                } else {
+                    // Fallback: cached WebCodecs seek loop (still benefits from Optimization A + B!)
+                    const totalFrames = Math.max(1, Math.round(duration * fps));
+                    const frameDurationUs = Math.round(1_000_000 / fps);
+                    const keyEvery = Math.max(1, Math.round(fps * 2));
+
+                    for (let i = 0; i < totalFrames; i++) {
+                        if (this._cancelWebCodecs) break;
+                        if (encoderError) throw encoderError;
+
+                        const t = i / fps;
+                        await this.seekVideoTo(video, t);
+                        renderFrame(video);
+
+                        const frame = new global.VideoFrame(recCanvas, {
+                            timestamp: Math.round(t * 1_000_000),
+                            duration: frameDurationUs,
+                        });
+                        videoEncoder.encode(frame, { keyFrame: i % keyEvery === 0 });
+                        frame.close();
+
+                        while (videoEncoder.encodeQueueSize > 24) {
+                            await new Promise(r => setTimeout(r, 1));
+                        }
+
+                        const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * (audioEncoder ? 92 : 100)));
+                        updateProgress(pct, `WebCodecs 逐幀匯出 MP4… ${pct}%（${i + 1}/${totalFrames}）`);
+                    }
                 }
 
                 if (!this._cancelWebCodecs && audioEncoder && audioBuffer) {
-                    d.recordText.textContent = '編碼音軌中… 95%';
-                    d.recordBar.style.width = '95%';
+                    updateProgress(95, '編碼音軌中… 95%', true);
                     const sr = audioBuffer.sampleRate;
                     const ch = audioBuffer.numberOfChannels;
                     const totalSamples = audioBuffer.length;
@@ -2911,13 +3399,15 @@
                     a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 2500);
                     const elapsed = ((performance.now() - tStart) / 1000).toFixed(1);
+                    const modeNote = usedFastDecoder ? '・極速解碼' : '';
                     const audioNote = audioEncoder ? '・含原音軌' : '';
                     const capNote = spec.downscaled ? '・已受硬體上限調整' : '';
-                    this.showNotification?.(`MP4 匯出完成（${width}×${height}・${fps}fps${audioNote}${capNote}・耗時 ${elapsed}s）✓`, 4500);
+                    this.showNotification?.(`MP4 匯出完成（${width}×${height}・${fps}fps${modeNote}${audioNote}${capNote}・耗時 ${elapsed}s）✓`, 4500);
                 } else {
                     this.showNotification?.('已取消 MP4 匯出');
                 }
             } finally {
+                try { videoDecoder?.close(); } catch {}
                 try { videoEncoder?.close(); } catch {}
                 try { audioEncoder?.close(); } catch {}
                 this.isWebCodecsExporting = false;
@@ -3051,9 +3541,18 @@
             };
 
             // Reset video to start without loop so recording ends cleanly at video duration
+            const layerCache = this.buildVideoLayerCache(logical.w, logical.h, recCanvas.width, recCanvas.height);
+            let lastUiUpdate = 0;
+            const drawRecFrame = () => {
+                if (layerCache) {
+                    this.drawCachedVideoFrame(recCanvas, video, layerCache);
+                } else {
+                    this.renderComposition(recCanvas, logical.w, logical.h, recScale, false, true);
+                }
+            };
             video.loop = false;
             video.currentTime = 0;
-            this.renderComposition(recCanvas, logical.w, logical.h, recScale, false, true);
+            drawRecFrame();
             recorder.start(200);
             if (recAudioSrc) {
                 try {
@@ -3064,10 +3563,14 @@
 
             const drawLoop = () => {
                 if (!this.isRecording) return;
-                this.renderComposition(recCanvas, logical.w, logical.h, recScale, false, true);
-                const pct = video.duration ? Math.min(100, Math.round((video.currentTime / video.duration) * 100)) : 0;
-                d.recordBar.style.width = `${pct}%`;
-                d.recordText.textContent = `錄製影片中… ${pct}%`;
+                drawRecFrame();
+                const now = performance.now();
+                if (now - lastUiUpdate >= 100 || video.ended) {
+                    lastUiUpdate = now;
+                    const pct = video.duration ? Math.min(100, Math.round((video.currentTime / video.duration) * 100)) : 0;
+                    d.recordBar.style.width = `${pct}%`;
+                    d.recordText.textContent = `錄製影片中… ${pct}%`;
+                }
                 if (video.ended) {
                     this.stopVideoRecording(false);
                     return;
